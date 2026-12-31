@@ -64,9 +64,8 @@ await p.evaluate(async()=>{
  try{await cdSaveData({...orig,lastFloor:999})}catch{rejected=true}
  if(!rejected||ctx.chatMetadata.extensions[PLUGIN_ID]!==orig)throw Error('failed save')
  console.log('PASS failure')
- 
+
 })
 console.log('PASS raw, list, TXT, batch delete, backup scope, IndexedDB rollback, deletion, rejected save')
 await p.evaluate(()=>cdRenderSettings());console.log('settings',await p.locator('.cds-gtitle').count())
 }finally{await b.close()}})()
-
