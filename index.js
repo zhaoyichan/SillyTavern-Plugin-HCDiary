@@ -240,12 +240,12 @@ function cdCharOptions(cur) {
 const PLUGIN_ID  = 'character-diary';
 const MODAL_ID   = 'cd-modal-root';
 const FAB_ID     = 'cd-fab';
-const PLUGIN_VERSION = '2.23.3';
+const PLUGIN_VERSION = '2.24.0';
 /* ★ FIX23：构建标识，用于定位用户跑的是哪批代码。
    CD_BUILD = 本版所基于的提交短 sha，配合 PLUGIN_VERSION 即可唯一确定版本；
    下次改动代码时请一并更新（无法自指自身 sha，故取基线）。 */
-const CD_BUILD = 'd25c7fd';
-const CD_BUILD_DATE = '2026-11-13';
+const CD_BUILD = 'adedfae';
+const CD_BUILD_DATE = '2027-01-01';
 const REPO_URL = 'https://api.github.com/repos/zhaoyichan/SillyTavern-Plugin-HCDiary/releases/latest';
 /* ★ FIX32：更新探测的另外两条入口。
    —— 只用 releases/latest 时，一旦忘了建 Release，「检查更新」就永久假死：
@@ -17249,6 +17249,15 @@ async function cdRenderEgg() {
 
 /* ============================== 版本更新日志 ============================== */
 const CHANGELOG = [
+  {
+    version: 'v2.24.0',
+    date: '2027-01-01',
+    items: [
+      '【v3.1 设计接入】统一纸质主题、桌面与手机导航、楼层整理和保护，并完善剧情档案、私聊群聊、论坛、存档抽屉及八组设置。',
+      '【可靠性】修复手机历史分页死循环、并发存档覆盖、读取异常和向量阈值 0 保存问题。保留原有数据与功能。',
+      '【测试候选】离线模拟回归通过；真实双宿主、真机与模型尚未全面验收。更新前建议导出备份，旧版 v2.23.3 保留。',
+    ],
+  },
   {
     version: 'v2.23.3',
     date: '2026-11-27',

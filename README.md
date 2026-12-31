@@ -4,7 +4,7 @@
 
 > 别名：HCDiary · `character-diary` · LIWE · RAG 记忆引擎
 > 运行环境：SillyTavern / Tauri Tavern（安卓客户端）
-> 当前版本：v2.17.0
+> 当前版本：v2.24.0（v3.1 设计测试更新；旧稳定版 v2.23.3 保留，更新前建议备份）
 
 ---
 
