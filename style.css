@@ -4558,3 +4558,44 @@
   .cd-root .cd-tagscan-body{flex:1 1 100%;order:3;}
   .cd-root .cd-tagscan-list{max-height:46vh;}
 }
+
+/* v3.1 scoped design tokens */
+#cd-modal-root{
+ --li-paper:#f5f5f3;--li-card:#fff;--li-ink:#1c1c1a;--li-muted:#575752;--li-line:#22221e19;
+ --li-accent:#3d6b57;--li-soft:#ebf2ee;--li-amber:#a67532;--li-radius:14px;--li-gap:12px;
+ --li-size:calc(14px * var(--cd-fs,1));--li-btn:9px;
+}
+#cd-modal-root.cd-night{--li-paper:#202220;--li-card:#292d29;--li-ink:#f7f6ee;--li-muted:#c2c6c1;--li-line:#ffffff28;--li-soft:#30463b;--li-accent:#92c5a6}
+#cd-modal-root .cd-sheet{background:var(--li-paper)!important;color:var(--li-ink);border-radius:20px;box-shadow:0 24px 64px #1c1c1a1c}
+#cd-modal-root :is(.cd-header,.cd-toolbar,.cd31nav,.cd-tabbar){background:var(--li-card)!important;color:var(--li-ink)!important;border-color:var(--li-line)!important}
+#cd-modal-root :is(.cd31,.cds-card,.cd-card:not(.cd-swcard),.cdp-ccard,.cd-egg-section,.cd-save-slot,.cd-tip){background:var(--li-card)!important;color:var(--li-ink)!important;border:1px solid var(--li-line)!important;border-radius:var(--li-radius)!important;box-shadow:0 1px 3px #1c1c1a08!important}
+#cd-modal-root .cd31{padding:var(--li-gap);margin:0 0 var(--li-gap);font-size:var(--li-size);line-height:1.7;overflow-wrap:anywhere}
+#cd-modal-root .cd31 :is(summary,strong){font-weight:650;cursor:pointer}
+#cd-modal-root .cd31 small,#cd-modal-root .cd31nav small{display:block;color:var(--li-muted);margin:6px 0}
+#cd-modal-root .cd31 :is(button,input:not([type=checkbox]),textarea),#cd-modal-root .cd31nav button{
+ background:var(--li-paper);color:var(--li-ink);border-radius:var(--li-btn);padding:8px 10px;border:1px solid var(--li-line);font:inherit;max-width:100%;margin:3px;box-sizing:border-box}
+#cd-modal-root :is(.cd31,.cd31nav) button{cursor:pointer}
+#cd-modal-root :is(.cd31,.cd31nav) button:is(:hover,.active){background:var(--li-soft);color:var(--li-accent)}
+#cd-modal-root .cd31 textarea{display:block;width:98%;min-height:106px;resize:vertical;line-height:1.8}
+#cd-modal-root .cd31rows{max-height:48vh;overflow:auto}
+#cd-modal-root .cd31rows>div{padding:9px 0;border-bottom:1px solid var(--li-line)}
+#cd-modal-root .cd31 input[type=checkbox],#cd-modal-root .cd31 progress{accent-color:var(--li-accent)}
+#cd-modal-root .hero31 progress{height:7px;display:block;width:100%;margin:12px 0}
+#cd-modal-root .hero31 h2{font:600 23px "Songti SC",serif;margin:4px 0;color:var(--li-ink)}
+#cd-modal-root .hero31>div{display:grid;grid-template-columns:repeat(4,1fr)}
+#cd-modal-root .hero31 button:first-child,#cd-modal-root .cd-btn-primary{background:var(--li-ink)!important;color:var(--li-card)!important;border-radius:var(--li-btn)!important}
+#cd-modal-root .strip31{display:flex;gap:2px;margin:10px 0}
+#cd-modal-root .cd31 .strip31 button{flex:1;min-width:0;height:24px;margin:0;padding:0;border-radius:3px;background:var(--li-accent)}
+#cd-modal-root .cd31 .strip31 button.off{background:var(--li-line)}
+#cd-modal-root .cd31 .strip31 button.pin{background:var(--li-amber)}
+#cd-modal-root .cd31nav{display:flex;overflow:auto;padding:6px;font-size:var(--li-size);flex:none}
+#cd-modal-root .cd31nav button{white-space:nowrap;border:0;text-align:left}
+#cd-modal-root .cd31nav small{display:none}
+#cd-modal-root #cd-swcard{display:none!important}
+@media(min-width:850px){
+ #cd-modal-root .cd-sheet{width:min(1060px,94vw)!important;max-width:94vw!important;position:relative}
+ #cd-modal-root .cd31nav{position:absolute;top:104px;bottom:0;left:0;width:168px;flex-direction:column;padding:14px;border-right:1px solid var(--li-line)}
+ #cd-modal-root .cd31nav small{display:block;margin:14px 10px 6px}
+ #cd-modal-root :is(#cd-body,#cd-settings-panel){margin-left:168px!important;width:calc(100% - 168px)!important}
+}
+@media(max-width:600px){#cd-modal-root .hero31>div{grid-template-columns:repeat(2,1fr)}#cd-modal-root .cd31 textarea{font-size:16px}}
