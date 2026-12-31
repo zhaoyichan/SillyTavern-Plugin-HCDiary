@@ -3009,8 +3009,8 @@ function cdCollectScanLatest() {
     const boxRe = /\[([^\]\[\n]{1,20})\]/g;
     for (const b of blocks) {
       const nm = String(b.name || '').trim();
-      if (!nm || tagSeen[nm]) continue;
-      tagSeen[nm] = 1; tags.push(nm);
+      if(!nm)continue;
+      if(!tagSeen[nm]){tagSeen[nm]=1;tags.push(nm)}
       const inner = String(b.raw || '');
       let bm;
       boxRe.lastIndex = 0;
@@ -3072,7 +3072,7 @@ function cdExtractCollectFromMes(mes, tags, boxes) {
   for (const tag0 of tagList) {
     const tagEsc = String(tag0 || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     if (!tagEsc) continue;
-    const tagRe = new RegExp('<' + tagEsc + '\\s*>([\\s\\S]*?)<\\/' + tagEsc + '\\s*>', 'gi');
+    const tagRe = new RegExp('<' + tagEsc + '(?:\\s[^<>]*)?>([\\s\\S]*?)<\\/' + tagEsc + '\\s*>', 'gi');
     let tm;
     tagRe.lastIndex = 0;
     while ((tm = tagRe.exec(raw)) !== null) {
@@ -3105,16 +3105,16 @@ function cdExtractCollectFromMes(mes, tags, boxes) {
  * @returns {ok:boolean, count:number, text:string}
  */
 async function cdCollectIntoArchive(windowFloors, data, s) {
-  let tags = Array.isArray(s.collectTags) && s.collectTags.length ? s.collectTags.slice()
+  let tags = Array.isArray(s.collectTags) ? s.collectTags.slice()
     : (s.collectTag ? [String(s.collectTag)] : ['state']);
-  if (!tags.length) tags = ['state'];
+  if(!tags.length)return {ok:false,count:0,text:"",ids:[]};
   const boxes = Array.isArray(s.collectBoxes) ? s.collectBoxes : ['摘要', '时间'];
   if (!data.archive || typeof data.archive !== 'object') data.archive = (typeof emptyData === 'function') ? emptyData().archive : {};
 
-  const pieces = [];
+  const pieces = []; const ids=[];
   for (const wf of (windowFloors || [])) {
     const one = cdExtractCollectFromMes((wf && wf.mes) || '', tags, boxes);
-    if (one) pieces.push(one);
+    if(one){pieces.push(one);ids.push(wf.message_id)}
   }
   if (!pieces.length) {
     cdAddLog('info', '[采集] 本批未抓到任何摘要框框', { 标签: tags, 框框: boxes, 楼层数: (windowFloors || []).length });
@@ -3134,7 +3134,7 @@ async function cdCollectIntoArchive(windowFloors, data, s) {
     added++;
   }
   cdAddLog('info', '[采集] 摘要已并入档案主线', { 标签: tags, 框框: boxes, 新增段: added, 主线字数: String(data.archive.mainline || '').length });
-  return { ok: added > 0, count: added, text: pieces.join('\n\n') };
+  return { ids, ok: added > 0, count: added, text: pieces.join('\n\n') };
 }
 
 /* ============================== 向量化工具 ============================== */
@@ -3860,7 +3860,7 @@ const CD_BACKUP_KEY = 'cd-data-backups';
 function cdGetBackups() {
   try { const raw = localStorage.getItem(CD_BACKUP_KEY); const arr = raw ? JSON.parse(raw) : []; return Array.isArray(arr) ? arr : []; } catch (e) { return []; }
 }
-function cdSaveBackups(arr) { try { localStorage.setItem(CD_BACKUP_KEY, JSON.stringify(arr)); } catch (e) {} }
+function cdSaveBackups(arr){localStorage.setItem(CD_BACKUP_KEY,JSON.stringify(arr));}
 function cdDiaryTotal(data) {
   let n = 0; const d = (data && data.diaries) || {};
   Object.keys(d).forEach(function(k){ const l=d[k]; if(Array.isArray(l)) n += l.length; });
@@ -3870,7 +3870,7 @@ function cdPushBackup(data, label) {
   try {
     const arr = cdGetBackups();
     arr.unshift({
-      time: Date.now(),
+      time: Date.now(), chatKey:String(SillyTavern.getContext().chatId||''),
       label: label || '自动备份',
       diaryCount: cdDiaryTotal(data),
       diaries: (data && data.diaries) || {},
@@ -3882,7 +3882,7 @@ function cdPushBackup(data, label) {
     });
     if (arr.length > 10) arr.splice(10);
     cdSaveBackups(arr);
-  } catch (e) {}
+    return true; }catch(e){if(typeof toastr!=='undefined')toastr.error('备份未写入，请检查空间');return false;}
 }
 async function cdGetData() {
   try {
@@ -3983,8 +3983,10 @@ async function cdSaveData(data) {
         //   saveMetadataDebounced 是防抖调度，仅靠它可能不会真正落地（Tauri Tavern 实测坑）。
         for (const [name, fn] of meth) {
           try {
-            const r = fn();
-            if (r && typeof r.then === 'function') { await r; }
+            const owner=name.startsWith('ctx.')?ctx:window;
+            if(typeof owner[name.split('.').pop()]!=='function')continue;
+            const r=fn();
+            if(await r===false)throw Error('宿主拒绝保存');
             savedVia.push(name);
           } catch (e) { cdWarn(name + ' 失败: ' + (e && e.message)); }
         }
@@ -4002,6 +4004,7 @@ async function cdSaveData(data) {
       saveErr = saveErr || e;
     }
 
+    if(!savedVia.some(x=>!x.includes('Debounced')))throw Error('没有可确认的聊天写入通道');
     if (typeof cdAddLog === 'function') {
       cdAddLog('info', '[保存] 聊天数据(双轨)', { 方式: savedVia, diaries: Object.keys(data.diaries || {}).length });
     }
@@ -4011,7 +4014,7 @@ async function cdSaveData(data) {
     }
   } catch (e) {
     cdWarn("保存本局数据失败", e);
-    if (typeof toastr !== 'undefined') toastr.error('角色日记保存失败: ' + (e && e.message));
+    if (typeof toastr !== 'undefined') toastr.error('角色日记保存失败: ' + (e && e.message)); throw e;
   }
 }
 
@@ -7519,11 +7522,11 @@ async function cdRunDiary({ manual = false, silent = false, extraFloors = null }
 
     // ★ 根据开关决定调哪几路 API
     const calls = [];
-    const _collectMode = (s.processMode === 'collect');
+    const _collectMode = (s.processMode === 'collect'); let collectedIds=[];
     // ★ 采集模式：档案由正文 <tag> 框框抓摘要产出，全程不调 API；档案开关在此模式下失效（采集独占档案产出）
     if (_collectMode) {
       const _colRes = await cdCollectIntoArchive(windowFloors, data, s);
-      if (_colRes.ok) {
+      if (_colRes.ok) { collectedIds=_colRes.ids;
         archiveOk = true;   // 复用通用流程：游标推进 / 自动隐藏 / 自动压缩 / 刷新注入照常走
         cdAddLog('info', '[采集模式] 档案主线已采集（本批不调 AI 总结）', { 新增段: _colRes.count });
       } else {
@@ -7957,7 +7960,7 @@ if (arc.unresolved !== undefined) {
       //      不再依赖单一最高游标。
       const _batchIds = [];
       if (Array.isArray(windowFloors)) {
-        for (const _wf of windowFloors) {
+        for (const _wf of windowFloors) { if(_collectMode&&!collectedIds.includes(_wf.message_id))continue;
           if (_wf && typeof _wf.message_id === 'number') _batchIds.push(_wf.message_id);
         }
       }
@@ -15339,10 +15342,11 @@ async function cdDeleteSingleEntry(name, idx) {
   const data = await cdGetData();
   const list = data.diaries?.[name];
   if (!Array.isArray(list) || list[idx] === undefined) { if (typeof toastr !== 'undefined') toastr.warning('未找到该日记'); return false; }
+  if(!cdPushBackup(data,'删除前'))return false;
   list.splice(idx, 1);
   if (list.length === 0) { delete data.diaries[name]; delete data.promoted?.[name]; }
   await cdSaveData(data);
-  if (typeof cdPushBackup === 'function') { cdPushBackup(data, '删除日记'); _cdLastDiaryTotal = cdDiaryTotal(data); }
+  _cdLastDiaryTotal=cdDiaryTotal(data);
   await cdRefreshInjection();
   if (typeof toastr !== 'undefined') toastr.success('日记已删除');
   cdRefreshPanelContent();
@@ -15633,9 +15637,10 @@ function cdRenderExport() {
         targetCtx.chatMetadata.extensions[PLUGIN_ID] = pkg.memory;
       }
       // 4. 保存 + 刷新显示（参照柏宝书：saveChat 后需 reloadCurrentChat 才把内存 chat 加载到 UI/落盘）
-      if (typeof targetCtx.saveChat === 'function') { try { await targetCtx.saveChat(); } catch (e) {} }
-      if (typeof targetCtx.saveMetadata === 'function') { try { await targetCtx.saveMetadata(); } catch (e) {} }
-      if (typeof targetCtx.reloadCurrentChat === 'function') { try { await targetCtx.reloadCurrentChat(); } catch (e) {} }
+    if(typeof targetCtx.saveChat!=='function')throw Error('缺少保存聊天接口');
+      if (typeof targetCtx.saveChat === 'function') { try { await targetCtx.saveChat(); } catch (e) {throw e;} }
+      if (typeof targetCtx.saveMetadata === 'function') { try { await targetCtx.saveMetadata(); } catch (e) {throw e;} }
+      if (typeof targetCtx.reloadCurrentChat === 'function') { try { await targetCtx.reloadCurrentChat(); } catch (e) {throw e;} }
       toastr.success(`已导入全量迁移包：新建聊天 ${msgs.length} 楼 + 回忆已恢复`);
       if (typeof cdRenderExport === 'function') cdRenderExport();
     } catch (e) {
@@ -16529,8 +16534,8 @@ ${_apiGuide}
   }).on('click.tagscan', '#cd-collect-restore', function () {
     // 恢复上次保存：候选列表 + 勾选都回到保存值（连「只保留已勾选」删掉的也补回来）
     var _s = (typeof cdGetSettings === 'function') ? cdGetSettings() : {};
-    var _t = (Array.isArray(_s.collectTags) && _s.collectTags.length) ? _s.collectTags.slice() : ['state'];
-    var _b = (Array.isArray(_s.collectBoxes) && _s.collectBoxes.length) ? _s.collectBoxes.slice() : ['摘要', '时间'];
+    var _t = (Array.isArray(_s.collectTags)) ? _s.collectTags.slice() : ['state'];
+    var _b = (Array.isArray(_s.collectBoxes)) ? _s.collectBoxes.slice() : ['摘要', '时间'];
     var _r = (typeof cdCollectScanLatest === 'function') ? cdCollectScanLatest() : { tags: [], boxes: [] };
     $('#cd-collect-tags').html(_t.map(function (x) {
       return cdCollectChipHtml('tag', x, true, (_r.tags || []).indexOf(x) >= 0);
@@ -18048,7 +18053,7 @@ function _cdStudioSelOf(tab) {
        指纹让「预览看到什么，删/改的就是什么」—— 内容变过的条目会被跳过，不误伤。 ---- */
 function cdStudioFp(parts) {
   const arr = Array.isArray(parts) ? parts : [parts];
-  return arr.map(function (x) { return String(x == null ? '' : x).slice(0, 64); }).join('');
+  return arr.map(function (x) { return String(x == null ? '' : x); }).join('');
 }
 
 /* ---- 剧情档案 → 可编辑条目（四个大段落 + 地点/物品/持有/任务/自定义追踪项） ---- */
@@ -18379,7 +18384,7 @@ async function cdStudioSaveEdits(edits) {
   let data = null;
   try { data = await cdGetData(); } catch (e) { data = null; }
   if (!data) return 0;
-  if (typeof cdPushBackup === 'function') { try { cdPushBackup(data, '内容管理编辑'); } catch (_e) {} }
+  if(!cdPushBackup(data,'修改前')) throw Error('备份失败，已取消操作');
   let n = 0, fail = 0;
   arr.forEach(function (e) {
     if (cdStudioApplyEdit(data, (e || {}).ref, e || {})) n++;
@@ -18454,7 +18459,7 @@ async function cdStudioDelete(ids, tab, refs) {
     }
     return 0;
   }
-  if (typeof cdPushBackup === 'function') { try { cdPushBackup(data, '内容管理删除'); } catch (_e) {} }
+  if(!cdPushBackup(data,'修改前')) throw Error('备份失败，已取消操作');
   let n = 0;
   try {
     if (tab === 'diary') {
@@ -19123,9 +19128,9 @@ async function cdRenderManage() {
   $('#cd-content').off('click', '.cd-bk-restore').on('click', '.cd-bk-restore', async function () {
     const idx = parseInt($(this).data('idx'), 10);
     const bk = cdGetBackups()[idx];
-    if (!bk) return;
+    if (!bk) return; if(bk.chatKey&&bk.chatKey!==String(SillyTavern.getContext().chatId||''))return toastr.warning('请切回备份来源聊天');
     if (!await confirmDelete('用此备份恢复当前数据？当前数据将被覆盖。')) return;
-    const d = await cdGetData();
+    const d = await cdGetData(); if(!cdPushBackup(d,'恢复前'))return;
     d.diaries = bk.diaries || {};
     d.relations = bk.relations || {};
     d.archive = bk.archive || {};
@@ -27058,24 +27063,44 @@ function cdSaveDB() {
 async function cdSaveGetLib() {
   try {
     var db = await cdSaveDB();
-    if (!db) return {};
-    return await new Promise(function (res) {
-      try {
-        var tx = db.transaction(_cdSaveStore, 'readonly');
-        var r = tx.objectStore(_cdSaveStore).get('main');
-        r.onsuccess = function () { res(r.result ? (r.result.v || {}) : {}); };
-        r.onerror = function () { res({}); };
-      } catch (e) { res({}); }
+    if (!db) throw Error('无法打开存档库');
+    return await new Promise((resolve,reject)=>{
+      const tx=db.transaction(_cdSaveStore,'readonly');
+      const req=tx.objectStore(_cdSaveStore).get('main');
+      req.onerror=tx.onabort=()=>reject(Error('读取存档失败，已停止写入'));
+      req.onsuccess=()=>{
+        const v=req.result===undefined?{}:req.result?.v;
+        if (!v || typeof v!=='object'||Array.isArray(v)) reject(Error('存档库结构异常'));
+        else resolve(v);
+      };
     });
-  } catch (e) { return {}; }
+  } catch(e){ if(typeof toastr!=='undefined')toastr.error(e.message); throw e; }
+
+
+
+
+
+
+
+
+
 }
-async function cdSaveSetLib(lib) {
+async function cdSaveSetLib(lib, previous) {
   try {
     var db = await cdSaveDB();
     if (!db) throw new Error('无法打开存档库');
     return await new Promise(function (res, rej) {
       var tx = db.transaction(_cdSaveStore, 'readwrite');
-      tx.objectStore(_cdSaveStore).put({ k: 'main', v: lib || {} });
+      const store=tx.objectStore(_cdSaveStore);
+      tx.onabort=()=>rej(tx.error||Error('存档事务中止'));
+      if(previous!==undefined){
+        const q=store.get('main');
+        q.onsuccess=()=>{
+          if(JSON.stringify(q.result?.v??{})!==JSON.stringify(previous)){tx.abort();return;}
+          store.put({k:'beforeImport',v:previous});
+          store.put({k:'main',v:lib});
+        };
+      }else store.put({k:'main',v:lib});
       tx.oncomplete = function () { res(true); };
       tx.onerror = function () { rej(tx.error || new Error('写入失败')); };
     });
@@ -27223,9 +27248,10 @@ async function cdSaveLoad(rec) {
       try { if (_post) { _post._baselineChatLength = chat.length; _post._lastDiaryChatLength = chat.length; _post._baselineInitialized = true; } } catch(e3){}
       targetCtx.chatMetadata.extensions[PLUGIN_ID] = _post;
     }
-    if (typeof targetCtx.saveChat === 'function') { try { await targetCtx.saveChat(); } catch (e) {} }
-    if (typeof targetCtx.saveMetadata === 'function') { try { await targetCtx.saveMetadata(); } catch (e) {} }
-    if (typeof targetCtx.reloadCurrentChat === 'function') { try { await targetCtx.reloadCurrentChat(); } catch (e) {} }
+    if(typeof targetCtx.saveChat!=='function')throw Error('缺少保存聊天接口');
+    if (typeof targetCtx.saveChat === 'function') { try { await targetCtx.saveChat(); } catch (e) {throw e;} }
+    if (typeof targetCtx.saveMetadata === 'function') { try { await targetCtx.saveMetadata(); } catch (e) {throw e;} }
+    if (typeof targetCtx.reloadCurrentChat === 'function') { try { await targetCtx.reloadCurrentChat(); } catch (e) {throw e;} }
     if (typeof toastr !== 'undefined') toastr.success('[角色日记] 已读档「' + (rec.note || '') + '」：新建聊天 ' + msgs.length + ' 楼');
     try { if (typeof cdAddLog==='function') cdAddLog('info', '[存档] 读档完成-诊断', { 楼层数: msgs.length, lastFloor: (rec.memory && rec.memory.lastFloor) != null ? rec.memory.lastFloor : 'undef', pf长: (rec.memory && Array.isArray(rec.memory.processedFloors)) ? rec.memory.processedFloors.length : 0 }); } catch(e2){}
     if (typeof cdRenderSave === 'function') cdRenderSave();
@@ -27323,7 +27349,9 @@ function cdReadSaveZip(bytes, wanted) {
     if (nameStr === wanted) {
       var lNameLen = _cdLE16(bytes, localOff+26), lExtraLen = _cdLE16(bytes, localOff+28);
       var dataStart = localOff + 30 + lNameLen + lExtraLen;
-      return dec.decode(bytes.subarray(dataStart, dataStart + compSize));
+      const body=bytes.subarray(dataStart,dataStart+compSize);
+      if(_cdLE16(bytes,pos+10)!==0||body.length!==compSize||_cdCrc32(body)!==_cdLE32(bytes,pos+16))throw Error('非原版未压缩包或校验失败');
+      return dec.decode(body);
     }
     pos += 46 + nameLen + extraLen + cmtLen;
   }
@@ -27361,9 +27389,25 @@ async function cdSaveImportFile(file) {
         } else {
           try { text = new TextDecoder().decode(bytes); } catch (_e) { text = null; }
         }
-        const o = JSON.parse(text);
-        if (typeof o !== 'object') throw new Error('格式错误');
-        await cdSaveSetLib(o);
+        if(!text)throw Error('缺少 data.json');
+        const o=JSON.parse(text);
+        if(!o||typeof o!=='object'||Array.isArray(o))throw Error('无效存档');
+        let total=0;
+        for(const [name,slots] of Object.entries(o)){
+          if(name==='__groupMemo'&&slots&&typeof slots==='object'&&!Array.isArray(slots))continue;
+          if(!Array.isArray(slots)||['__proto__','constructor','prototype'].includes(name))throw Error('无法识别角色槽位');
+          for(const rec of slots){
+            if(rec===null)continue;
+            if(!rec?.id||!Array.isArray(rec.chat)||!rec.memory||typeof rec.memory!=='object'||Array.isArray(rec.memory))throw Error('存档记录不完整');
+            total++;
+          }
+        }
+        if(!total)throw Error('空存档不可覆盖当前库');
+        const prev=await cdSaveGetLib();
+        if(!confirm('导入 '+total+' 个存档并替换整个游戏存档库？将保留上一次导入前的副本。'))return;
+        await cdSaveSetLib(o,prev);
+
+
         if (typeof toastr !== 'undefined') toastr.success('存档库已导入');
         cdRenderSave();
       } catch (e) { if (typeof toastr !== 'undefined') toastr.error('导入失败: ' + (e && e.message)); }
@@ -27437,7 +27481,7 @@ async function cdRenderSave() {
     const groups = await cdSaveGetAllGroups();
     const curChar = _cdSaveCurChar();
     let html = '';
-    html += '<input type="file" id="cd-save-import" accept="application/json,.json" style="display:none;" onchange="cdSaveImportFile(this.files&&this.files[0]);this.value=\'\';">';
+    html += '<input type="file" id="cd-save-import" accept="application/json,.json,.zip,application/zip" style="display:none;" onchange="cdSaveImportFile(this.files&&this.files[0]);this.value=\'\';">';
     // 批5：存档容量显示
     // ★ FIX12：顶部统计全部由真实遍历累加得出（没有就不渲染该项）
     //   原来的「已用 X 格 / 可存 N×100 格」是硬编码假数字 —— 存档根本没有 100 格上限。
