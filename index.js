@@ -3857,10 +3857,19 @@ function cdFavMigrate(data) {
 }
 /** ===== 数据防丢失：独立备份(localStorage, 不跟随聊天) ===== */
 const CD_BACKUP_KEY = 'cd-data-backups';
-function cdGetBackups() {
-  try { const raw = localStorage.getItem(CD_BACKUP_KEY); const arr = raw ? JSON.parse(raw) : []; return Array.isArray(arr) ? arr : []; } catch (e) { return []; }
+function cd31BackupKey(){
+  return CD_BACKUP_KEY+':'+cd31Identity()
 }
-function cdSaveBackups(arr){localStorage.setItem(CD_BACKUP_KEY,JSON.stringify(arr));}
+function cd31ReadBackupList(key){
+  const rows=JSON.parse(localStorage.getItem(key)||'[]')
+  if(!Array.isArray(rows))throw Error('备份索引损坏，拒绝覆盖')
+  return rows
+}
+function cdGetBackups(){
+  try{return cd31ReadBackupList(cd31BackupKey()).concat(cd31ReadBackupList(CD_BACKUP_KEY))}
+  catch(e){toastr.error(e.message);return []}
+}
+function cdSaveBackups(arr){localStorage.setItem(cd31BackupKey(),JSON.stringify(arr))}
 function cdDiaryTotal(data) {
   let n = 0; const d = (data && data.diaries) || {};
   Object.keys(d).forEach(function(k){ const l=d[k]; if(Array.isArray(l)) n += l.length; });
@@ -3868,7 +3877,7 @@ function cdDiaryTotal(data) {
 }
 function cdPushBackup(data, label) {
   try {
-    const arr = cdGetBackups();
+    const arr = cd31ReadBackupList(cd31BackupKey());
     arr.unshift({
       time: Date.now(), chatKey:String(SillyTavern.getContext().chatId||''),
       label: label || '自动备份',
@@ -3950,6 +3959,8 @@ async function cdGetData() {
 }
 
 async function cdSaveData(data) {
+  let target,prior
+  const owner=cd31Identity()
   try {
     // 日记数量骤减检测（保留原有逻辑）
     const _dc = (typeof cdDiaryTotal === 'function') ? cdDiaryTotal(data) : 0;
@@ -3968,7 +3979,7 @@ async function cdSaveData(data) {
       const ctx = SillyTavern.getContext();
       if (ctx && ctx.chatMetadata) {
         if (!ctx.chatMetadata.extensions || typeof ctx.chatMetadata.extensions !== 'object') ctx.chatMetadata.extensions = {};
-        ctx.chatMetadata.extensions[PLUGIN] = data;
+        target=ctx.chatMetadata.extensions;prior=target[PLUGIN];target[PLUGIN]=data;
         // 依次尝试可用落盘方法并 await（至少一个真正写盘即可）
         const meth = [
           ['saveMetadataDebounced',  () => typeof window !== 'undefined' && window.saveMetadataDebounced && window.saveMetadataDebounced()],
@@ -3983,8 +3994,9 @@ async function cdSaveData(data) {
         //   saveMetadataDebounced 是防抖调度，仅靠它可能不会真正落地（Tauri Tavern 实测坑）。
         for (const [name, fn] of meth) {
           try {
-            const owner=name.startsWith('ctx.')?ctx:window;
-            if(typeof owner[name.split('.').pop()]!=='function')continue;
+            if(cd31Identity()!==owner)break;
+            const receiver=name.startsWith('ctx.')?ctx:window;
+            if(typeof receiver[name.split('.').pop()]!=='function')continue;
             const r=fn();
             if(await r===false)throw Error('宿主拒绝保存');
             savedVia.push(name);
@@ -3993,10 +4005,11 @@ async function cdSaveData(data) {
       }
     } catch (e) { cdWarn('chatMetadata 写入失败', e); saveErr = saveErr || e; }
 
+    if(cd31Identity()!==owner)throw Error('聊天已切换，停止后续写入');
     // ★★ 轨道② Chat Variables 强落盘（v8/旧版最稳定机制；双写保证任意 ST 版本都能读回）
     try {
       if (typeof insertOrAssignVariables === 'function') {
-        await insertOrAssignVariables({ [PLUGIN]: data }, { type: 'chat' });
+        if(await insertOrAssignVariables({ [PLUGIN]: data }, { type: 'chat' })===false)throw Error('聊天变量保存失败');
         savedVia.push('insertOrAssignVariables');
       }
     } catch (e) {
@@ -4013,6 +4026,7 @@ async function cdSaveData(data) {
       cdWarn('cdSaveData 存在未完全落盘路径', saveErr);
     }
   } catch (e) {
+    if(target&&target[PLUGIN_ID]===data)target[PLUGIN_ID]=prior;
     cdWarn("保存本局数据失败", e);
     if (typeof toastr !== 'undefined') toastr.error('角色日记保存失败: ' + (e && e.message)); throw e;
   }
@@ -7971,6 +7985,11 @@ if (arc.unresolved !== undefined) {
           if (_mid > _maxMid) _maxMid = _mid;
           if (data.processedFloors.indexOf(_mid) < 0) data.processedFloors.push(_mid);
         }
+        const liveChat=SillyTavern.getContext().chat;
+        for(const id of data.processedFloors){
+          const m=liveChat[id]
+          if(m)m.extra=Object.assign({},m.extra,{cd31Recorded:true})
+        }
         /* ★ FIX16：回填期间不虚报进度。
            lastFloor 语义 = 「连续无遗漏地处理到的最高楼层」；中间还有洞时不允许推到本批最高，
            否则隐藏功能会把那些洞当成「已记录」藏掉（用户选的：只认真正处理过的楼层）。 */
@@ -8721,6 +8740,14 @@ async function cdCollectLiveTable() {
 async function cdOnMessageDeleted(floor) {
   // ★ [2026-09-18] 删楼屏蔽：端掉"删楼→MESSAGE_RECEIVED+RENDERED双事件→重复自动总结"的根，置 2s 窗口防重复
   try { _cdDeletingTo = Date.now() + 2000; if(typeof cdAddLog==='function') cdAddLog('info', '[删楼屏蔽] 楼层删除，2秒内抑制自动总结防重复', { floor: floor }); } catch(_e){}
+  const ctx=SillyTavern.getContext(),owner=cd31Identity()
+  const data=await cdGetData()
+  if(owner!==cd31Identity())return
+  // A deletion event may report a length instead of a message id. Never apply an old
+  // recorded flag to a different message. Unknown legacy rows stay protected.
+  data.processedFloors=ctx.chat.flatMap((m,i)=>m?.extra?.cd31Recorded===true||cd31Known.has(m)?[i]:[])
+  data.lastFloor=data.processedFloors[data.processedFloors.length-1]??-1
+  await cdSaveData(data)
   await cdRollbackFrom(floor);
   cd31Undo=null; if(cdPanelOpen&&['home','floors'].includes(cdViewMode))await cdRefreshPanelContent();
 }// ============================================================
@@ -9098,8 +9125,8 @@ function cdRestoreModalPos() {
       && Number.isFinite(saved.top)
       && saved.left >= 20
       && saved.top >= 60
-      && saved.left <= window.innerWidth - 40
-      && saved.top <= window.innerHeight - 60;
+      && saved.left <= window.innerWidth - w
+      && saved.top <= window.innerHeight - h;
     if (ok) {
       el.style.left = saved.left + 'px';
       el.style.top = saved.top + 'px';
@@ -9552,7 +9579,7 @@ function cdInjectModal() {
     /* ★ FIX18：「内容管理」是全屏二级页，点卡片直接进（不经过抽屉）；
        总结开关卡是开关，点了就切换。 */
     if ($(this).hasClass('cd-swcard')) { if (typeof cdToggleAutoSummary === 'function') cdToggleAutoSummary(); return; }
-    if (id === 'studio') { if (typeof cdSwitchView === 'function') cdSwitchView('studio'); return; }
+
     if (id) cdHomeOpenDrawer(id);
   });
   $('#cd-content').on('click', '#cd-hm-edit', function (e) {
@@ -9675,10 +9702,21 @@ async function cdOpenPanel() {
     return;
   }
   // 恢复拖拽后的位置
-  cdRestoreModalPos();
   cdApplyFontScale();
-  $(`#${MODAL_ID}`).fadeIn(200);
-  cdSwitchView('home');
+  $(modal).stop(true,true).show()
+  cdRestoreModalPos()
+  if(!modal.dataset.cdFit){
+    modal.dataset.cdFit='1'
+    const fit=()=>{
+      if(!modal.isConnected){window.removeEventListener('resize',fit);return}
+      if(!modal.offsetWidth||innerWidth<=640)return
+      const r=modal.getBoundingClientRect()
+      modal.style.left=Math.max(0,Math.min(r.left,innerWidth-r.width))+'px'
+      modal.style.top=Math.max(0,Math.min(r.top,innerHeight-r.height))+'px'
+    }
+    window.addEventListener('resize',fit)
+  }
+  await cdSwitchView('home');
 }
 
 function cdClosePanel() {
@@ -10828,10 +10866,7 @@ function cdDashOrderedCards(s) {
     eff = defaults.slice();
   } else {
     eff = kept.slice();
-    if (eff.indexOf('studio') < 0) {
-      const _d = eff.indexOf('diary');
-      eff.splice(_d >= 0 ? _d + 1 : 0, 0, 'studio');
-    }
+
     defaults.forEach(function (id) { if (eff.indexOf(id) < 0) eff.push(id); });
   }
   const pos = {};
@@ -11123,15 +11158,6 @@ async function cdRenderHome() {
   const _pendN = pendFloors.length;
   /* 以前这里写成 `'title="' + x + _pendN ? '"' : (...)`，
      ?: 的优先级低于 + ，会被解析成 (字符串) ? '"' : (...) —— 恒为真，积压数永远不显示。 */
-  const _asTip = (_asOn ? '点一下暂停自动总结' : '点一下恢复自动总结') +
-    (_pendN ? ('｜当前有 ' + _pendN + ' 层还没总结') : '');
-  const _asHtml = '<div class="cd-card cd-swcard' + (_asOn ? '' : ' off') + '" id="cd-swcard" title="' + _asTip + '">' +
-    '<div class="cd-swcard-ic"><i class="fa-regular ' + (_asOn ? 'fa-circle-play' : 'fa-circle-pause') + '"></i></div>' +
-    '<div class="cd-swcard-t">' + (_asOn ? '总结进行中' : '总结已暂停') + '</div>' +
-    '<div class="cd-swcard-s">' + (_asOn ? '点一下暂停' : '点一下恢复') + '</div>' +
-    (_pendN ? '<span class="cd-swcard-badge" title="还有 ' + _pendN + ' 层没总结">' + _pendN + '</span>' : '') +
-    '</div>';
-
   let h = '';
   // ★ FIX6：首页顶部 = 融合卡（对齐 HCDiary-悬浮球与面板-方案C.html 的 .intro 那条）
   //   角色脸背景（cover, center 30%）+ 日记/角色/剧情/未读 四个真实数字 + 自动讲解。
@@ -11148,7 +11174,7 @@ async function cdRenderHome() {
        '<button class="cd-hedit' + (edit ? ' on' : '') + '" id="cd-hm-edit"><i class="fa-regular ' + (edit ? 'fa-check' : 'fa-sort') + '"></i> ' + (edit ? '完成' : '编排') + '</button></div>';
   h += '<div class="cd-grid" id="cd-hgrid">';
   /* ★ FIX18：总结开关卡 = 概览大卡区第一位（不参与编排，固定在首位） */
-  h += _asHtml;
+
   list.forEach(function (c, i) {
     const b = cdDashCardBody(c.id, st);
     const cls = 'cd-card' + ((b.badge > 0 || (c.id === 'diary' && st.unread > 0)) ? ' hot' : '') + (edit ? ' ed' : '');
@@ -11200,6 +11226,14 @@ async function cdRenderHome() {
   cd31Button(actions,'记忆存档',()=>cdSwitchView('save'))
   document.querySelector('#cd-content').prepend(hero)
   const quick=document.createElement('div');hero.after(quick)
+  const group=document.createElement('div');group.className='cd31 home31'
+  cd31Node(group,'strong','整理与配置')
+  for(const [label,key] of [['楼层管理与压缩','floors'],['手机与小助手','phone'],['设置','settings'],['更多功能','more']]){
+    cd31Button(group,label+'　›',()=>document.querySelector('.cd31nav [data-mode="'+key+'"]').click())
+  }
+  document.querySelector('#cd-hgrid')?.after(group)
+  const intro=hero.parentNode.querySelector('.cd-intro')
+  if(intro)hero.parentNode.append(intro)
   await cd31Floors(quick)
 
   cdHomeSyncTabbar('home');
@@ -13900,7 +13934,7 @@ try {
     '<button type="button" class="cd-btn-secondary" id="cd-arch-copy-all" style="font-size: calc(0.65rem * var(--cd-fs,1));padding:6px 14px;min-width:auto;"><i class="fa-regular fa-copy"></i> 复制整份档案</button>' +
     '<button type="button" class="cd-btn-primary" id="cd-arch-rawedit-save" style="font-size: calc(0.65rem * var(--cd-fs,1));padding:6px 16px;min-width:auto;"><i class="fa-regular fa-floppy-disk"></i> 保存</button>' +
     '</div></div></details></div>';
-  const rawBaseline=JSON.stringify((await cdGetData()).archive);
+
   $('#cd-content').append(_archEditBlock);
   await cd31Editor(document.querySelector('#cd-content'),'arc','剧情档案');
   // ★ FIX35 一键复制：一次性 off('.archcopy') 再连续 on，
@@ -13923,61 +13957,8 @@ try {
     });
 
   // 保存：把每个 textarea 按标签写回 archive 字段
-  const rawOwner=cd31Identity();
-  $('#cd-content').off('click', '#cd-arch-rawedit-save').on('click', '#cd-arch-rawedit-save', async function () {
-    try { if(cd31Identity()!==rawOwner)throw Error('聊天已切换');
-      var _d0 = await cdGetData(); if(JSON.stringify(_d0.archive)!==rawBaseline)throw Error('档案已变化，请重新载入'); if(!cdPushBackup(_d0,'档案原文编辑前'))return;
-      if (!_d0.archive) _d0.archive = Object.assign({}, emptyData().archive);
-      var _getVal = function (lab) {
-        var el = $('#cd-content textarea[data-arch-key="' + CSS.escape(lab) + '"]');
-        return el.length ? el.val() : '';
-      };
-      /* ★ FIX26：先留下旧值，改完对比——只有内容真的变了才标记为「手动改过（格式未知）」 */
-      var _bfM = _d0.archive.mainline, _bfS = _d0.archive.sideline,
-          _bfSt = _d0.archive.states, _bfU = _d0.archive.unresolved;
-      _d0.archive.mainline = _getVal('主线');
-      _d0.archive.sideline = _getVal('支线');
-      _d0.archive.states = _getVal('重要状态变化');
-      _d0.archive.unresolved = _getVal('未解决事项');
-      try {
-        if (typeof cdArchiveMarkManualField === 'function') {
-          cdArchiveMarkManualField(_d0.archive, '主线', _bfM, _d0.archive.mainline);
-          cdArchiveMarkManualField(_d0.archive, '支线', _bfS, _d0.archive.sideline);
-          cdArchiveMarkManualField(_d0.archive, '重要状态变化', _bfSt, _d0.archive.states);
-          cdArchiveMarkManualField(_d0.archive, '未解决事项', _bfU, _d0.archive.unresolved);
-        }
-      } catch (_eFm) {}
-      // 自定义追踪项：按标签匹配，把编辑后的文本重新按“【时间】”行解析回数组
-      for (var _ci = 0; _ci < _arcCfg.length; _ci++) {
-        var el = $('#cd-content textarea[data-arch-key="' + CSS.escape(_arcCfg[_ci].label) + '"]');
-        if (!el.length) continue;
-        var raw2 = String(el.val() || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
-        var arr2 = [];
-        var curT = '';
-        for (var _xi = 0; _xi < raw2.length; _xi++) {
-          var _ln = raw2[_xi];
-          var _mt = _ln.match(/^【([^】]+)】\s*(.*)/);
-          if (_mt) { curT = _mt[1]; if (_mt[2]) arr2.push({ time: curT, desc: _mt[2] }); }
-          else if (_ln && _ln.length > 1) { arr2.push({ time: curT, desc: _ln }); }
-        }
-        if (!_d0.archive.custom || Array.isArray(_d0.archive.custom)) _d0.archive.custom = {};
-        var _bfC = JSON.stringify((_d0.archive.custom && _d0.archive.custom[_arcCfg[_ci].key]) || []);
-        _d0.archive.custom[_arcCfg[_ci].key] = arr2;
-        try {
-          if (typeof cdArchiveMarkManualField === 'function') {
-            cdArchiveMarkManualField(_d0.archive, '自定义追踪项', _bfC, JSON.stringify(arr2));
-          }
-        } catch (_eFc) {}
-      }
-      await cdSaveData(_d0);
-      if (typeof cdRefreshInjection === 'function') await cdRefreshInjection();
-      if (typeof toastr !== 'undefined') toastr.success('剧情档案原文已保存并同步');
-      cdRenderArchive();
-    } catch (e) {
-      if (typeof cdWarn === 'function') cdWarn('[档案原文编辑] 保存异常', e);
-      if (typeof toastr !== 'undefined') toastr.error('保存失败: ' + (e && e.message));
-    }
-  });
+  // Both raw sections and the list editor use the same draft and write path.
+  $('#cd-arch-rawedit-save').off('click').on('click',()=>document.querySelector('.cd31 .save31')?.click())
 } catch (_e2) { if (typeof cdWarn === 'function') cdWarn('[档案原文编辑] 渲染异常', _e2); }
 
   // ★ 剧情分组 tab 切换：点击「主线/支线/…」只显示对应分组
@@ -15663,9 +15644,9 @@ function cdRenderExport() {
       }
       // 4. 保存 + 刷新显示（参照柏宝书：saveChat 后需 reloadCurrentChat 才把内存 chat 加载到 UI/落盘）
     if(typeof targetCtx.saveChat!=='function')throw Error('缺少保存聊天接口');
-      if (typeof targetCtx.saveChat === 'function') { try { await targetCtx.saveChat(); } catch (e) {throw e;} }
-      if (typeof targetCtx.saveMetadata === 'function') { try { await targetCtx.saveMetadata(); } catch (e) {throw e;} }
-      if (typeof targetCtx.reloadCurrentChat === 'function') { try { await targetCtx.reloadCurrentChat(); } catch (e) {throw e;} }
+      if (typeof targetCtx.saveChat === 'function') { if(await targetCtx.saveChat()===false)throw Error('聊天保存失败'); }
+      if (typeof targetCtx.saveMetadata === 'function') { if(await targetCtx.saveMetadata()===false)throw Error('元数据保存失败'); }
+      if (typeof targetCtx.reloadCurrentChat === 'function') { await targetCtx.reloadCurrentChat(); }
       toastr.success(`已导入全量迁移包：新建聊天 ${msgs.length} 楼 + 回忆已恢复`);
       if (typeof cdRenderExport === 'function') cdRenderExport();
     } catch (e) {
@@ -18180,7 +18161,7 @@ function cdStudioRelItems(data) {
         kind: 'rel', tab: 'rel', id: 'r:' + from + '>' + to, title: from + ' → ' + to, group: '关系',
         text: note, extra: String(rel.type == null ? '' : rel.type), extraLabel: '类型',
         date: '', size: note.length,
-        ref: { kind: 'rel', from: from, to: to, fp: cdStudioFp(note) }, editable: true
+        ref: { kind: 'rel', from: from, to: to, fp: cdStudioFp([note,rel.type]) }, editable: true
       });
     });
   });
@@ -18198,7 +18179,7 @@ function cdStudioCardItems(data) {
       kind: 'card', tab: 'card', id: 'c:' + i, title: String(c.title == null ? '未命名卡牌' : c.title), group: '卡牌',
       text: v, extra: String(c.time == null ? '' : c.time), extraLabel: '时间',
       date: '', size: v.length,
-      ref: { kind: 'card', idx: i, fp: cdStudioFp(v) }, editable: true
+      ref: { kind: 'card', idx: i, fp: cdStudioFp([v,c.time]) }, editable: true
     });
   }
   return out;
@@ -18309,12 +18290,12 @@ function cdStudioCurrentFp(data, ref) {
     if (ref.kind === 'rel') {
       const tg = (data.relations && data.relations[ref.from]);
       if (!tg || !tg[ref.to]) return null;
-      return cdStudioFp(tg[ref.to].note);
+      return cdStudioFp([tg[ref.to].note,tg[ref.to].type]);
     }
     if (ref.kind === 'card') {
       const arr = Array.isArray(data.cards) ? data.cards : null;
       if (!arr || !arr[ref.idx]) return null;
-      return cdStudioFp(arr[ref.idx].desc);
+      return cdStudioFp([arr[ref.idx].desc,arr[ref.idx].time]);
     }
     if (ref.kind === 'snap') {
       const arr = Array.isArray(data.liveTableSnapshots) ? data.liveTableSnapshots : null;
@@ -18409,12 +18390,19 @@ async function cdStudioSaveEdits(edits) {
   let data = null;
   try { data = await cdGetData(); } catch (e) { data = null; }
   if (!data) return 0;
+  data=JSON.parse(JSON.stringify(data));
   if(!cdPushBackup(data,'修改前')) throw Error('备份失败，已取消操作');
   let n = 0, fail = 0;
   arr.forEach(function (e) {
-    if (cdStudioApplyEdit(data, (e || {}).ref, e || {})) n++;
+    const ref=e?.ref,old=ref?.kind==='arc'?data.archive?.[ref.field]:null
+    if (cdStudioApplyEdit(data, ref, e || {})){
+      n++
+      const label={mainline:'主线',sideline:'支线',states:'重要状态变化',unresolved:'未解决事项'}[ref.field]
+      if(label)cdArchiveMarkManualField(data.archive,label,old,e.text)
+    }
     else fail++;
   });
+  if(fail)throw Error('条目已变更，本批未写入，请刷新核对');
   await cdSaveData(data);
   if (typeof cdDashInvalidate === 'function') cdDashInvalidate();
   if (typeof cdNotify === 'function') {
@@ -18478,12 +18466,14 @@ async function cdStudioDelete(ids, tab, refs) {
     return (!t.ref.fp || cur === t.ref.fp);
   });
   const skipped = targets.length - usable.length;
+  if(skipped)throw Error('内容已经变化，本批删除已取消');
   if (!usable.length) {
     if (typeof cdNotify === 'function') {
       cdNotify({ id: 'cdnt-studio-del', type: 'warn', title: '没有可删的内容', msg: '选中的内容已经变了或没了，已跳过。', timeout: 4000 });
     }
     return 0;
   }
+  data=JSON.parse(JSON.stringify(data));
   if(!cdPushBackup(data,'修改前')) throw Error('备份失败，已取消操作');
   let n = 0;
   try {
@@ -18582,7 +18572,7 @@ function cdStudioConfirmDialog(title, bodyHtml, items, onOk) {
     '<div class="cd-studio-dlg-t"><i class="fa-regular fa-circle-exclamation"></i><b>' + _cdEsc(title) + '</b></div>' +
     '<div class="cd-studio-dlg-b">' + bodyHtml + '</div>' +
     (rows ? '<div class="cd-studio-dlg-bx">' + rows + '</div>' : '') +
-    '<div class="cd-studio-dlg-warn"><i class="fa-regular fa-circle-info"></i>不可恢复。删了就是没了。</div>' +
+    '<div class="cd-studio-dlg-warn"><i class="fa-regular fa-circle-info"></i>删除前会尝试备份，失败时停止。</div>' +
     '<div class="cd-studio-dlg-f">' +
       '<button class="cd-btn-secondary" id="cd-studio-dlg-cancel">取消</button>' +
       '<button class="cd-btn-danger" id="cd-studio-dlg-ok">确认删除</button>' +
@@ -18592,362 +18582,9 @@ function cdStudioConfirmDialog(title, bodyHtml, items, onOk) {
   $('#cd-studio-dlg-cancel').off('click.studio').on('click.studio', close);
   $('#cd-studio-dlg-ok').off('click.studio').on('click.studio', async function () {
     close();
-    try { await onOk(); } catch (e) { try { cdAddLog('error', '[内容管理] 确认后操作失败: ' + (e && e.message)); } catch (_e) {} }
+    try { await onOk(); } catch (e) { toastr.error(e.message);try { cdAddLog('error', '[内容管理] 确认后操作失败: ' + (e && e.message)); } catch (_e) {} }
   });
 }
-
-/* ============================================================
- * 编辑层：左列表 + 右大文本框（批量改内容）
- * ============================================================ */
-function _cdStudioEditsDirty() {
-  const st = _cdStudioEdits;
-  if (!st) return 0;
-  let n = 0;
-  st.list.forEach(function (x) {
-    const m = st.map[x.id];
-    if (!m) return;
-    if (m.text !== x.text || (m.extra || '') !== (x.extra || '') || (m.date || '') !== (x.date || '')) n++;
-  });
-  return n;
-}
-function _cdStudioEditsCollect() {
-  const st = _cdStudioEdits;
-  if (!st) return [];
-  const out = [];
-  st.list.forEach(function (x) {
-    const m = st.map[x.id];
-    if (!m) return;
-    if (m.text === x.text && (m.extra || '') === (x.extra || '') && (m.date || '') === (x.date || '')) return;
-    out.push({ ref: x.ref, text: m.text, extra: m.extra, date: m.date });
-  });
-  return out;
-}
-function cdStudioCloseEditor() {
-  const ov = document.getElementById('cd-studio-editor');
-  if (ov) { ov.innerHTML = ''; ov.classList.remove('on'); }
-  _cdStudioEdits = null;
-}
-async function cdStudioOpenEditor(ids, tab) {
-  const all = await cdStudioAll(tab);
-  const set = {};
-  (ids || []).forEach(function (i) { set[i] = true; });
-  const list = all.filter(function (x) { return set[x.id] && x.editable !== false; });
-  if (!list.length) {
-    if (typeof cdNotify === 'function') {
-      cdNotify({ id: 'cdnt-studio-edit', type: 'warn', title: '没有可编辑的内容', msg: '选中的条目不支持编辑。', timeout: 3600 });
-    }
-    return;
-  }
-  const map = {};
-  list.forEach(function (x) {
-    map[x.id] = { text: x.text, extra: x.extra, date: x.date || '' };
-  });
-  _cdStudioEdits = { tab: tab, list: list, map: map, cur: 0 };
-  cdStudioRenderEditor();
-}
-function cdStudioRenderEditor() {
-  const st = _cdStudioEdits;
-  if (!st) return;
-  const root = document.getElementById(MODAL_ID);
-  if (!root) return;
-  let ov = document.getElementById('cd-studio-editor');
-  if (!ov) {
-    ov = document.createElement('div');
-    ov.id = 'cd-studio-editor';   /* ★ 不能叫 cd-studio-edit：和内容页「编辑内容」按钮同名，getElementById 会抓错 */
-    ov.className = 'cd-studio-edit';
-    root.appendChild(ov);
-  }
-  const cur = st.list[st.cur];
-  if (!cur) { cdStudioCloseEditor(); return; }
-  const m = st.map[cur.id] || { text: '', extra: '', date: '' };
-  const dirty = _cdStudioEditsDirty();
-
-  let h = '';
-  h += '<div class="cd-studio-ein">';
-  /* 顶栏 */
-  h += '<div class="cd-studio-ehd"><i class="fa-regular fa-pen-to-square"></i><b>批量编辑内容</b>' +
-       '<span class="cd-studio-ehd-n">' + st.list.length + ' 条 · 已改 ' + dirty + ' 条</span>' +
-       '<span class="cd-studio-sp"></span>' +
-       '<button class="cd-studio-x" id="cd-studio-edit-x" title="关闭"><i class="fa-regular fa-xmark"></i></button></div>';
-  h += '<div class="cd-studio-ebd">';
-  /* 左：条目列表 */
-  h += '<div class="cd-studio-elist">';
-  st.list.forEach(function (x, i) {
-    const mm = st.map[x.id] || {};
-    const dd = (mm.text !== x.text) || ((mm.extra || '') !== (x.extra || '')) || ((mm.date || '') !== (x.date || ''));
-    h += '<div class="cd-studio-eitem' + (i === st.cur ? ' on' : '') + (dd ? ' dirty' : '') + '" data-ei="' + i + '">' +
-         '<span class="cd-studio-eitem-t">' + _cdEsc(x.title) + '</span>' +
-         '<span class="cd-studio-eitem-s">' + _cdEsc(String(x.text || '').slice(0, 44)) + '</span>' +
-         (dd ? '<span class="cd-studio-edot"></span>' : '') +
-         '</div>';
-  });
-  h += '</div>';
-  /* 右：大文本框 */
-  h += '<div class="cd-studio-eedit">';
-  h += '<div class="cd-studio-etitle"><b>' + _cdEsc(cur.title) + '</b><span>' + _cdEsc(cur.group || '') + '</span></div>';
-  h += '<div class="cd-studio-efields">';
-  if (cur.kind === 'diary') {
-    h += '<label class="cd-studio-efield"><span>日期</span><input id="cd-studio-e-date" value="' + _cdEsc(m.date || '') + '"></label>';
-  }
-  if (cur.extraLabel) {
-    h += '<label class="cd-studio-efield"><span>' + _cdEsc(cur.extraLabel) + '</span><input id="cd-studio-e-extra" value="' + _cdEsc(m.extra || '') + '"></label>';
-  }
-  h += '<span class="cd-studio-esp"></span>';
-  h += '<span class="cd-studio-elen" id="cd-studio-e-len">' + String(m.text || '').length + ' 字</span>';
-  h += '</div>';
-  h += '<textarea id="cd-studio-e-text" spellcheck="false" placeholder="在这里改内容…">' + _cdEsc(m.text || '') + '</textarea>';
-  h += '</div>';
-  h += '</div>';
-  /* 底栏 */
-  h += '<div class="cd-studio-eft">' +
-       '<span class="cd-studio-ehint">改动会直接覆盖原文，保存前自动进本地备份</span>' +
-       '<span class="cd-studio-sp"></span>' +
-       '<button class="cd-btn-secondary cd-studio-mini" id="cd-studio-edit-cancel">放弃修改</button>' +
-       '<button class="cd-btn-primary cd-studio-mini" id="cd-studio-edit-save">保存全部</button>' +
-       '</div>';
-  h += '</div>';
-  ov.innerHTML = h;
-  ov.classList.add('on');
-
-  /* ---- 事件（全部委托，重渲染后依然有效） ----
-     ★★ FIX19c 修「点不了」：
-     原来每个选择器都写一遍 $(document).off('click.studioedit').on(...)，
-     每绑一条就把上一条清掉 —— 整层只剩「保存全部」有反应，切条目/关闭/放弃全哑，
-     input 那组也只剩「日期」生效（改正文根本没被记录）。
-     正确做法：整块一次性 off 干净，再连续 on 多个不同选择器。 ---- */
-  function syncCur() {
-    const c = st.list[st.cur];
-    if (!c) return;
-    const mm = st.map[c.id];
-    if (!mm) return;
-    const ta = document.getElementById('cd-studio-e-text');
-    if (ta) mm.text = ta.value;
-    const ex = document.getElementById('cd-studio-e-extra');
-    if (ex) mm.extra = ex.value;
-    const dt = document.getElementById('cd-studio-e-date');
-    if (dt) mm.date = dt.value;
-  }
-  const $ed = $(document);
-  $ed.off('.studioedit');
-  $ed.on('click.studioedit', '.cd-studio-eitem', function () {
-    syncCur();
-    const i = Number($(this).attr('data-ei'));
-    if (Number.isFinite(i) && i >= 0 && i < st.list.length) { st.cur = i; cdStudioRenderEditor(); }
-  });
-  $ed.on('input.studioedit', '#cd-studio-e-text', function () {
-    const c = st.list[st.cur];
-    if (!c) return;
-    st.map[c.id].text = this.value;
-    const len = document.getElementById('cd-studio-e-len');
-    if (len) len.textContent = String(this.value || '').length + ' 字';
-  });
-  $ed.on('input.studioedit', '#cd-studio-e-extra', function () {
-    const c = st.list[st.cur];
-    if (!c) return;
-    st.map[c.id].extra = this.value;
-  });
-  $ed.on('input.studioedit', '#cd-studio-e-date', function () {
-    const c = st.list[st.cur];
-    if (!c) return;
-    st.map[c.id].date = this.value;
-  });
-  $ed.on('click.studioedit', '#cd-studio-edit-x', function () {
-    syncCur();
-    cdStudioCloseEditor();
-  });
-  $ed.on('click.studioedit', '#cd-studio-edit-cancel', function () {
-    syncCur();
-    cdStudioCloseEditor();
-  });
-  $ed.on('click.studioedit', '#cd-studio-edit-save', async function () {
-    syncCur();
-    const edits = _cdStudioEditsCollect();
-    if (!edits.length) {
-      cdStudioCloseEditor();
-      if (typeof cdNotify === 'function') {
-        cdNotify({ id: 'cdnt-studio-edit', type: 'info', title: '没有改动', msg: '一个字都没改，不保存。', timeout: 3200 });
-      }
-      return;
-    }
-    const n = await cdStudioSaveEdits(edits);
-    cdStudioCloseEditor();
-    cdRenderStudio();
-    void n;
-  });
-}
-
-/* ---- 渲染整页 ---- */
-async function cdRenderStudio() {
-  const list = await cdStudioList();
-  const tab = _cdStudioTab;
-  const sel = _cdStudioSelOf(tab);
-  const selSet = {};
-  sel.forEach(function (i) { selSet[i] = true; });
-
-  /* 各 tab 的真实计数（横幅 / 标签上的数字，全部实时数） */
-  const allData = await cdStudioAll('diary');
-  const allArc = await cdStudioAll('arc');
-  const allRel = await cdStudioAll('rel');
-  const allCard = await cdStudioAll('card');
-  const allSnap = await cdStudioAll('snap');
-  const totalItems = allData.length + allArc.length + allRel.length + allCard.length + allSnap.length;
-  const charCount = allData.reduce(function (a, x) { return a + x.size; }, 0);
-  const charNames = {};
-  allData.forEach(function (x) { charNames[x.title] = 1; });
-
-  const TABS = [
-    { k: 'diary', t: '日记', n: allData.length },
-    { k: 'arc',   t: '剧情档案', n: allArc.length },
-    { k: 'rel',   t: '关系', n: allRel.length },
-    { k: 'card',  t: '卡牌', n: allCard.length },
-    { k: 'snap',  t: '快照', n: allSnap.length }
-  ];
-
-  let h = '';
-  /* ① 状态横幅 */
-  h += '<div class="cd-studio-ban">';
-  h += '<div class="cd-studio-ov">';
-  h += '<div class="cd-studio-ov-i"><div class="cd-studio-ov-n">' + totalItems + '</div><div class="cd-studio-ov-l">可管理条目</div></div>';
-  h += '<div class="cd-studio-ov-i"><div class="cd-studio-ov-n ok">' + allData.length + '</div><div class="cd-studio-ov-l">日记</div></div>';
-  h += '<div class="cd-studio-ov-i"><div class="cd-studio-ov-n g">' + allArc.length + '</div><div class="cd-studio-ov-l">档案段</div></div>';
-  h += '<div class="cd-studio-ov-i"><div class="cd-studio-ov-n dim">' + (allRel.length + allCard.length + allSnap.length) + '</div><div class="cd-studio-ov-l">关系卡牌快照</div></div>';
-  h += '</div>';
-  h += '<div class="cd-studio-act">' +
-       '<span class="cd-studio-hint">' +
-       (totalItems
-         ? ('共 ' + Object.keys(charNames).length + ' 个角色 · ' + charCount + ' 字日记 · 选中任意条目即可改内容或删产出')
-         : '还没有可管理的内容') +
-       '</span></div></div>';
-
-  /* ② 类型标签 */
-  h += '<div class="cd-studio-tabs">';
-  TABS.forEach(function (t) {
-    h += '<div class="cd-studio-tab' + (tab === t.k ? ' on' : '') + '" data-st-tab="' + t.k + '">' + t.t +
-         '<span class="n">' + t.n + '</span></div>';
-  });
-  h += '</div>';
-
-  /* ③ 工具条 */
-  h += '<div class="cd-studio-tbar">';
-  h += '<div class="cd-studio-sbox"><i class="fa-regular fa-magnifying-glass"></i><input id="cd-studio-q" placeholder="搜内容 / 角色" value="' + _cdEsc(_cdStudioQ) + '"></div>';
-  h += '<select class="cd-studio-sel" id="cd-studio-sort">' +
-       '<option value="desc"' + (_cdStudioSort === 'desc' ? ' selected' : '') + '>从新到旧</option>' +
-       '<option value="asc"' + (_cdStudioSort === 'asc' ? ' selected' : '') + '>从旧到新</option></select>';
-  h += '<span class="cd-studio-sp"></span>';
-  h += '<span class="cd-studio-lnk" id="cd-studio-all">全选</span>';
-  h += '<span class="cd-studio-lnk" id="cd-studio-inv">反选</span>';
-  h += '<span class="cd-studio-lnk" id="cd-studio-none">清空</span>';
-  h += '</div>';
-
-  /* ④ 统一列表 */
-  h += '<div class="cd-studio-list" id="cd-studio-list">';
-  if (!list.length) {
-    h += '<div class="cd-studio-empty"><i class="fa-regular fa-inbox"></i><p>' +
-         (_cdStudioQ ? '没有搜到符合条件的内容' : '这里还没有内容') + '</p></div>';
-  } else {
-    list.forEach(function (x) {
-      const on = !!selSet[x.id];
-      const tag = x.kind === 'diary' ? (x.date || '日记')
-        : (x.kind === 'arc' ? (x.group || '档案')
-        : (x.kind === 'rel' ? '关系'
-        : (x.kind === 'card' ? (x.extra || '卡牌') : '快照')));
-      h += '<div class="cd-studio-row' + (on ? ' sel' : '') + '" data-st-id="' + _cdEsc(x.id) + '" data-st-kind="' + x.kind + '">' +
-           '<div class="cd-studio-cbx' + (on ? ' on' : '') + '"></div>' +
-           '<div class="cd-studio-dot ' + x.kind + '"></div>' +
-           '<div class="cd-studio-who">' + _cdEsc(x.title) + '</div>' +
-           '<div class="cd-studio-txt">' + _cdEsc(x.text || '') + '</div>' +
-           '<div class="cd-studio-tag">' + _cdEsc(tag) + '</div>' +
-           '<div class="cd-studio-sz">' + x.size + '</div>' +
-           '</div>';
-    });
-  }
-  h += '</div>';
-
-  /* ⑤ 批量操作栏（选中才出现） */
-  const canEdit = (tab !== 'snap');
-  h += '<div class="cd-studio-abar' + (sel.length ? ' on' : '') + '">';
-  h += '<div class="cd-studio-abar-n">已选 <b>' + sel.length + '</b> 项</div>';
-  if (canEdit) {
-    h += '<button class="cd-btn-primary cd-studio-mini" id="cd-studio-edit">编辑内容</button>';
-  }
-  h += '<button class="cd-btn-danger cd-studio-mini" id="cd-studio-del">删除产出</button>';
-  h += '</div>';
-
-  $('#cd-content').html(h);
-  cdHomeSyncTabbar('home');
-  try { cdApplyFontScale(); } catch (e) {}
-
-  /* ---- 事件（全部用事件委托，重渲染后依然有效） ----
-     ★★ FIX19c 修「点不了」：
-     原来每个选择器都写一遍 $().off('click.studio').on(...)，
-     结果每绑一条就把上一条刚绑好的委托清掉 —— 整页只剩最后那个「删除产出」有反应。
-     正确做法：整块一次性 off 干净，再连续 on 多个不同选择器。 ---- */
-  const $sc = $('#cd-content');
-  $sc.off('.studio');
-  $sc.on('click.studio', '.cd-studio-tab', function () {
-    _cdStudioTab = $(this).attr('data-st-tab');
-    cdRenderStudio();
-  });
-  $sc.on('click.studio', '.cd-studio-row', function (e) {
-    if ($(e.target).closest('#cd-studio-q').length) return;
-    var id = $(this).attr('data-st-id');
-    var arr = _cdStudioSelOf(_cdStudioTab);
-    var i = arr.indexOf(id);
-    if (i >= 0) arr.splice(i, 1); else arr.push(id);
-    cdRenderStudio();
-  });
-  $sc.on('dblclick.studio', '.cd-studio-row', function () {
-    var id = $(this).attr('data-st-id');
-    cdStudioOpenEditor([id], _cdStudioTab);
-  });
-  $sc.on('click.studio', '#cd-studio-all', async function () {
-    var l = await cdStudioList();
-    _cdStudioSel[_cdStudioTab] = l.map(function (x) { return x.id; });
-    cdRenderStudio();
-  });
-  $sc.on('click.studio', '#cd-studio-inv', async function () {
-    var l = await cdStudioList();
-    var cur = _cdStudioSelOf(_cdStudioTab).slice();
-    var set = {}; cur.forEach(function (i) { set[i] = true; });
-    _cdStudioSel[_cdStudioTab] = l.filter(function (x) { return !set[x.id]; }).map(function (x) { return x.id; });
-    cdRenderStudio();
-  });
-  $sc.on('click.studio', '#cd-studio-none', function () {
-    _cdStudioSel[_cdStudioTab] = [];
-    cdRenderStudio();
-  });
-  $sc.on('change.studio', '#cd-studio-sort', function () {
-    _cdStudioSort = $(this).val(); cdRenderStudio();
-  });
-  $sc.on('input.studio', '#cd-studio-q', function () {
-    _cdStudioQ = $(this).val();
-    clearTimeout(_cdStudioQTimer);
-    _cdStudioQTimer = setTimeout(function () { cdRenderStudio(); }, 260);
-  });
-  $sc.on('click.studio', '#cd-studio-edit', async function () {
-    var sel = _cdStudioSelOf(_cdStudioTab).slice();
-    if (!sel.length) return;
-    cdStudioOpenEditor(sel, _cdStudioTab);
-  });
-  $sc.on('click.studio', '#cd-studio-del', async function () {
-    var tabNow = _cdStudioTab;
-    var sel = _cdStudioSelOf(tabNow).slice();
-    if (!sel.length) return;
-    var pv = await cdStudioPreview(sel, tabNow);
-    var body = '将删除选中的 <b>' + sel.length + ' 项</b>。';
-    cdStudioConfirmDialog('确认删除这些内容？', body, pv.items, async function () {
-      await cdStudioDelete(sel, tabNow, pv.refs);
-      _cdStudioSel[tabNow] = [];
-      cdRenderStudio();
-    });
-  });
-}
-
-/* 退出面板时清掉工作台的选择态 */
-if (typeof window !== 'undefined') window.cdStudioResetState = cdStudioResetState;
-
-/* 退出面板时清掉工作台的选择态 */
-if (typeof window !== 'undefined') window.cdStudioResetState = cdStudioResetState;
 
 async function cdRenderManage() {
   const data = await cdGetData();
@@ -19136,7 +18773,7 @@ async function cdRenderManage() {
           ${cdGetBackups().map(function(b, i) {
             const t = b.time ? new Date(b.time).toLocaleString() : '';
             return `<div style="display:flex;align-items:center;gap:6px;padding:3px 0;font-size: calc(0.6rem * var(--cd-fs,1));color:#6b5a48;border-bottom:1px solid rgba(180,150,120,0.05);">
-              <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">备份#${i + 1} ${b.label || ''} ${t} 日记${b.diaryCount || 0}篇</span>
+              <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">备份#${i + 1} ${escapeHtml(b.label || '')} · ${escapeHtml(b.chatKey||'旧版来源未知')} ${t} 日记${b.diaryCount || 0}篇</span>
               <button class="cd-bk-restore" data-idx="${i}" title="用此备份恢复当前数据" style="font-size:0.62rem;color:#7a5c34;background:none;border:none;cursor:pointer;">恢复</button>
               <button class="cd-bk-del" data-idx="${i}" title="删除此备份" style="font-size:0.62rem;color:#c84632;background:none;border:none;cursor:pointer;">删除</button>
             </div>`;
@@ -19155,7 +18792,8 @@ async function cdRenderManage() {
     const idx = parseInt($(this).data('idx'), 10);
     const bk = cdGetBackups()[idx];
     if (!bk) return; if(bk.chatKey&&bk.chatKey!==String(SillyTavern.getContext().chatId||''))return toastr.warning('请切回备份来源聊天');
-    if (!await confirmDelete('用此备份恢复当前数据？当前数据将被覆盖。')) return;
+    const owner=cd31Identity()
+    if(!await confirmDelete((bk.chatKey?'':'旧版备份来源未知。')+'恢复将覆盖当前聊天的记忆，继续？')||owner!==cd31Identity())return;
     const d = await cdGetData(); if(!cdPushBackup(d,'恢复前'))return;
     d.diaries = bk.diaries || {};
     d.relations = bk.relations || {};
@@ -19170,8 +18808,13 @@ async function cdRenderManage() {
   });
   $('#cd-content').off('click', '.cd-bk-del').on('click', '.cd-bk-del', function () {
     const idx = parseInt($(this).data('idx'), 10);
-    const arr = cdGetBackups();
-    if (idx >= 0 && idx < arr.length) { arr.splice(idx, 1); cdSaveBackups(arr); cdRenderManage(); }
+    const own=cd31ReadBackupList(cd31BackupKey())
+    const legacy=idx>=own.length
+    const arr=legacy?cd31ReadBackupList(CD_BACKUP_KEY):own
+    if(!confirm('永久删除这份备份？'))return
+    arr.splice(legacy?idx-own.length:idx,1)
+    localStorage.setItem(legacy?CD_BACKUP_KEY:cd31BackupKey(),JSON.stringify(arr))
+    cdRenderManage()
   });
   $('.cd-mgr-checkall').off('change').on('change', function () {
     const target = $(this).data('target');
@@ -27112,7 +26755,7 @@ async function cdSaveGetLib() {
 
 
 }
-async function cdSaveSetLib(lib, previous) {
+async function cdSaveSetLib(lib, previous, keepBackup=true) {
   try {
     var db = await cdSaveDB();
     if (!db) throw new Error('无法打开存档库');
@@ -27124,7 +26767,7 @@ async function cdSaveSetLib(lib, previous) {
         const q=store.get('main');
         q.onsuccess=()=>{
           if(JSON.stringify(q.result?.v??{})!==JSON.stringify(previous)){tx.abort();return;}
-          store.put({k:'beforeImport',v:previous});
+          if(keepBackup)store.put({k:'beforeImport',v:previous});
           store.put({k:'main',v:lib});
         };
       }else store.put({k:'main',v:lib});
@@ -27162,8 +26805,7 @@ async function cdSaveSetSlots(charName, slots) {
   const lib = await cdSaveGetLib();
   if (!charName) charName = '__anon__';
   else if (charName === '未归类' && !lib['未归类'] && lib.__anon__) charName = '__anon__';
-  lib[charName] = slots;
-  await cdSaveSetLib(lib);
+  await cdSaveSetLib({...lib,[charName]:slots},lib,false);
 }
 function _cdSaveNowStr() {
   const d = new Date();
@@ -27276,9 +26918,9 @@ async function cdSaveLoad(rec) {
       targetCtx.chatMetadata.extensions[PLUGIN_ID] = _post;
     }
     if(typeof targetCtx.saveChat!=='function')throw Error('缺少保存聊天接口');
-    if (typeof targetCtx.saveChat === 'function') { try { await targetCtx.saveChat(); } catch (e) {throw e;} }
-    if (typeof targetCtx.saveMetadata === 'function') { try { await targetCtx.saveMetadata(); } catch (e) {throw e;} }
-    if (typeof targetCtx.reloadCurrentChat === 'function') { try { await targetCtx.reloadCurrentChat(); } catch (e) {throw e;} }
+    if (typeof targetCtx.saveChat === 'function') { if(await targetCtx.saveChat()===false)throw Error('聊天保存失败'); }
+    if (typeof targetCtx.saveMetadata === 'function') { if(await targetCtx.saveMetadata()===false)throw Error('元数据保存失败'); }
+    if (typeof targetCtx.reloadCurrentChat === 'function') { await targetCtx.reloadCurrentChat(); }
     if (typeof toastr !== 'undefined') toastr.success('[角色日记] 已读档「' + (rec.note || '') + '」：新建聊天 ' + msgs.length + ' 楼');
     try { if (typeof cdAddLog==='function') cdAddLog('info', '[存档] 读档完成-诊断', { 楼层数: msgs.length, lastFloor: (rec.memory && rec.memory.lastFloor) != null ? rec.memory.lastFloor : 'undef', pf长: (rec.memory && Array.isArray(rec.memory.processedFloors)) ? rec.memory.processedFloors.length : 0 }); } catch(e2){}
     if (typeof cdRenderSave === 'function') cdRenderSave();
@@ -27478,13 +27120,14 @@ async function cdSaveAppendGroupMemo(name, text) {
   if (!t || !name) return false;
   try {
     const lib = await cdSaveGetLib();
+    const before=JSON.parse(JSON.stringify(lib));
     if (!lib.__groupMemo || typeof lib.__groupMemo !== 'object') lib.__groupMemo = {};
     const v = lib.__groupMemo[name];
     let arr = Array.isArray(v) ? v : (v && String(v).trim()) ? [{ time: '', text: String(v).trim() }] : [];
     if (arr.length && arr[arr.length-1] && arr[arr.length-1].text === t) return true;
     arr.push({ time: _cdSaveNowStr(), text: t });
     lib.__groupMemo[name] = arr;
-    await cdSaveSetLib(lib);
+    await cdSaveSetLib(lib,before,false);
     return true;
   } catch (e) { if (typeof cdAddLog === 'function') cdAddLog('error', '[存档] 角色感言追加失败: ' + (e && e.message)); return false; }
 }
@@ -27575,6 +27218,17 @@ async function cdRenderSave() {
       + '<button class="cd-sv-btn" onclick="document.getElementById(\'cd-save-import\').click()"><i class="fa-regular fa-upload"></i> 导入</button>'
       + '</div>';
     document.getElementById('cd-content').innerHTML = html;
+    cd31Button(document.querySelector('#cd-content .cd-sv-footbar'),'撤销导入',async()=>{
+      const db=await cdSaveDB()
+      const old=await new Promise((resolve,reject)=>{
+        const q=db.transaction(_cdSaveStore).objectStore(_cdSaveStore).get('beforeImport')
+        q.onsuccess=()=>resolve(q.result?.v);q.onerror=()=>reject(q.error)
+      })
+      if(!old)throw Error('暂无导入前的存档')
+      const now=await cdSaveGetLib()
+      if(!confirm('将整个存档库换回上次导入前的版本？'))return
+      await cdSaveSetLib(old,now);await cdRenderSave()
+    })
     // ★ FIX12：样式已移入 style.css（跟随四主题令牌），不再内联硬编码灰蓝玻璃色
   } catch (e) {
     document.getElementById('cd-content').innerHTML = '<div class="cd-empty"><p>存档界面渲染失败</p><p class="cd-empty-sub">' + escapeHtml(e && e.message) + '</p></div>';
@@ -31915,6 +31569,7 @@ function cd31Node(parent,tag,text){
   parent.append(el);return el
 }
 let cd31Undo=null,cd31Busy=false
+const cd31Known=new WeakSet()
 function cd31Plan(chat,processed,n,mode,protect,selected){
   const rows=[]
   chat.forEach((m,i)=>{
@@ -31938,7 +31593,8 @@ async function cd31Floors(host){
   host.prepend(box)
   const identity=cd31Identity(),ctx=SillyTavern.getContext(),chat=ctx.chat,initial=chat.slice()
   const data=await cdGetData()
-  const recorded=new Set(data.processedFloors||[])
+  const recorded=new Set((data.processedFloors||[]).map(Number))
+  for(const i of recorded)if(chat[i])cd31Known.add(chat[i])
   const selected=new Set()
   const check=()=>{
     const live=SillyTavern.getContext().chat
@@ -31947,10 +31603,12 @@ async function cd31Floors(host){
   const heading=cd31Node(box,'strong','聊天上下文')
   const bar=cd31Node(box,'div'),num=cd31Node(bar,'input')
   num.type='number';num.min=1;num.value=25;num.style.width='72px'
-  const label=cd31Node(bar,'label','保护未记录消息 ')
+  const label=cd31Node(box,'label','保护未记录消息 ')
   const protect=cd31Node(label,'input');protect.type='checkbox';protect.checked=true
   const info=cd31Node(box,'small')
+  for(const n of [5,10,25,50])cd31Button(bar,String(n),()=>{num.value=n;preview()})
   const strip=cd31Node(box,'div');strip.className='strip31'
+  cd31Node(box,'small','绿色 已记录 · 琥珀 未记录 · 灰色 隐藏 · 色条显示最近 100 层')
   const buttons=cd31Node(box,'div')
   const list=cd31Node(box,'details')
   const summary=cd31Node(list,'summary','逐层与批量调整')
@@ -31958,6 +31616,8 @@ async function cd31Floors(host){
   const plan=mode=>cd31Plan(chat,recorded,Math.max(1,Math.floor(+num.value||1)),mode,protect.checked,selected)
   function preview(){
     const p=plan('only')
+    buttons.children[0].textContent='恢复最近 '+num.value+' 层'
+    buttons.children[1].textContent='只保留最近 '+num.value+' 层'
     heading.textContent='聊天上下文 · '+p.rows.filter(r=>!r.hidden).length+' / '+p.rows.length+' 层可见'
     info.textContent='只保留将恢复 '+p.changes.filter(r=>!r.hide).length+' 层、隐藏 '+p.changes.filter(r=>r.hide).length+' 层。仅本次聊天。'
   }
@@ -31968,6 +31628,7 @@ async function cd31Floors(host){
       chip.title='#'+r.i+' '+(r.hidden?'恢复':'隐藏');chip.setAttribute('aria-label',chip.title)
       chip.className=r.hidden?'off':r.recorded?'on':'pin'
     }
+    if(!list.open)return
     for(const r of plan('recent').rows.reverse()){
       const row=cd31Node(entries,'div'),lab=cd31Node(row,'label')
       const c=cd31Node(lab,'input');c.type='checkbox';c.checked=selected.has(r.i)
@@ -31979,6 +31640,7 @@ async function cd31Floors(host){
   async function apply(mode,rows){
     check()
     if(cd31Busy)throw Error('请等待楼层操作完成')
+    if(!['undo','all','one','hide','show'].includes(mode)&&(!Number.isInteger(+num.value)||+num.value<1))throw Error('请输入正整数')
     if(mode==='undo'){
       if(cd31Undo?.identity!==identity||cd31Undo.changes.some(r=>chat[r.i]!==r.m||cdIsHCHidden(r.m)!==r.hide))throw Error('没有可安全撤销的调整')
       rows=cd31Undo.changes.map(r=>({...r,hide:r.hidden,hidden:r.hide}))
@@ -32008,6 +31670,7 @@ async function cd31Floors(host){
       cd31Busy=false;render()
     }
   }
+  list.ontoggle=render
   num.oninput=protect.onchange=preview
   for(const [key,name] of Object.entries({recent:'恢复最近 N 层',only:'只保留最近 N 层',all:'全部恢复',undo:'撤销',show:'恢复勾选',hide:'隐藏勾选'}))
     cd31Button(buttons,name,()=>apply(key))
@@ -32026,25 +31689,71 @@ async function cd31Editor(host,tab,title){
   const fields=items.map(x=>{
     const row=cd31Node(rows,'div'),label=cd31Node(row,'label'),cb=cd31Node(label,'input')
     cb.type='checkbox';label.append(' '+x.title+' · '+x.group)
-    const t=cd31Node(row,'textarea');t.value=x.text;t.readOnly=!x.editable
+    const t=cd31Node(row,'textarea');t.setAttribute('aria-label',x.title);t.value=x.text;t.readOnly=!x.editable
     let extra
     if(x.extraLabel){extra=cd31Node(row,'input');extra.placeholder=x.extraLabel;extra.value=x.extra||''}
-    if(x.editable)cd31Button(row,'还原',()=>{t.value=x.text;if(extra)extra.value=x.extra||''})
-    return {row,x,t,extra,cb}
+    if(x.editable)cd31Button(row,'还原',()=>{t.value=x.text;t.oninput?.();if(date)date.value=x.date||'';if(extra)extra.value=x.extra||''})
+    let date
+    if(tab==='diary'){
+      date=cd31Node(row,'input');date.value=x.date||'';date.placeholder='日期'
+    }
+    return {row,x,t,extra,cb,date}
   })
   q.oninput=()=>{for(const f of fields)f.row.hidden=![f.x.title,f.x.group,f.t.value].join(' ').toLowerCase().includes(q.value.toLowerCase())}
+  if(tab==='arc'){
+    const labels={mainline:'主线',sideline:'支线',states:'重要状态变化',unresolved:'未解决事项'}
+    const raw=[...host.querySelectorAll('textarea[data-arch-key]')]
+    const bound=new Set()
+    for(const f of fields){
+      const other=raw.find(el=>el.dataset.archKey===labels[f.x.ref.field])
+      if(!other)continue
+      bound.add(other)
+      other.oninput=()=>{f.t.value=other.value}
+      f.t.oninput=()=>{other.value=f.t.value}
+    }
+    // Custom lists need stable row identity. Move their actual controls to the
+    // shared list and link the raw view to them instead of reparsing by position.
+    for(const el of raw)if(!bound.has(el)){
+      el.readOnly=true
+      cd31Button(el.parentNode,'定位自定义条目',()=>{box.open=true;fields.find(f=>f.x.ref.field==='custom')?.t.focus()})
+    }
+    cd31Button(bar,'导出分段 TXT',()=>{
+      const text=fields.filter(f=>labels[f.x.ref.field]||f.x.ref.field==='timeAnchor').map(f=>'【'+(labels[f.x.ref.field]||f.x.title)+'】\n'+f.t.value).join('\n\n')
+      const link=document.createElement('a')
+      link.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}))
+      link.download='剧情档案-正文段落.txt';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000)
+    })
+    const file=cd31Node(bar,'input');file.type='file';file.accept='.txt,text/plain';file.hidden=true
+    cd31Button(bar,'导入分段 TXT',()=>file.click())
+    file.onchange=async()=>{
+      try{
+        if(!file.files.length)return
+        const text=await file.files[0].text()
+        const parts=text.replace(/^\uFEFF/,'').split(/^[ \t]*(?:【|—\s*|#+[ \t]+)(主线|支线|重要状态变化|未解决事项|时间锚点)(?:】|[ \t]*—)?[ \t]*\r?$/m)
+        if(parts.length<3||parts[0].trim())throw Error('请用单独一行【主线】、【支线】等分隔内容')
+        const changes=new Map()
+        for(let i=1;i<parts.length;i+=2){
+          const f=fields.find(f=>(labels[f.x.ref.field]||f.x.title)===parts[i])
+          if(!f||changes.has(f))throw Error('未知或重复的段落')
+          changes.set(f,parts[i+1].trim())
+        }
+        if(confirm('用 '+changes.size+' 段内容替换对应草稿？保存后生效。'))changes.forEach((v,f)=>{f.t.value=v;f.t.oninput?.()})
+      }catch(e){toastr.error(e.message)}finally{file.value=''}
+    }
+  }
   cd31Button(bar,'定位',()=>fields.find(f=>!f.row.hidden)?.t.focus())
   cd31Button(bar,'全选结果',()=>fields.forEach(f=>f.cb.checked=!f.row.hidden))
   if(tab!=='snap')cd31Button(bar,'保存修改',async()=>{
     assertChat()
-    const edits=fields.filter(f=>f.x.editable&&(f.t.value!==f.x.text||(f.extra&&f.extra.value!==f.x.extra))).map(f=>({ref:f.x.ref,text:f.t.value,extra:f.extra?.value}))
+    const edits=fields.filter(f=>f.x.editable&&(f.t.value!==f.x.text||(f.date&&f.date.value!==f.x.date)||(f.extra&&f.extra.value!==f.x.extra))).map(f=>({ref:f.x.ref,text:f.t.value,date:f.date?.value,extra:f.extra?.value}))
     if(!edits.length)return toastr.info('没有改动')
     const count=await cdStudioSaveEdits(edits)
     if(count!==edits.length)throw Error('存在冲突，请核对尚未保存的修改')
     await cdRefreshInjection();await cdRefreshPanelContent()
-  })
+  }).className='save31'
   cd31Button(bar,'删除勾选',async()=>{
     assertChat()
+    if(fields.some(f=>f.t.value!==f.x.text||f.extra&&f.extra.value!==f.x.extra||f.date&&f.date.value!==f.x.date))throw Error('请先保存或还原编辑内容')
     const chosen=fields.filter(f=>f.cb.checked&&!f.row.hidden)
     if(!chosen.length)return
     const ids=chosen.map(f=>f.x.id),pv=await cdStudioPreview(ids,tab)
@@ -32057,6 +31766,20 @@ async function cd31Editor(host,tab,title){
 function cd31Nav(){
   const nav=document.querySelector('#cd-modal-root .cd31nav')
   if(!nav||nav.childElementCount)return
+  const fab=document.querySelector('#cd-fab .cd-fab-btn')
+  if(fab&&!fab.dataset.menu31){
+    fab.dataset.menu31='1'
+    fab.addEventListener('contextmenu',event=>{
+      event.preventDefault()
+      document.querySelector('#cd31quick')?.remove()
+      const m=cd31Node(document.body,'div');m.id='cd31quick'
+      m.style.left=Math.max(0,Math.min(innerWidth-205,event.clientX))+'px'
+      m.style.top=Math.max(0,Math.min(innerHeight-220,event.clientY))+'px'
+      for(const [text,fn] of [['立即总结新楼层',()=>cdRunDiary({manual:true})],['打开记忆存档盘',async()=>{if(!cdPanelOpen)await cdOpenPanel();await cdSwitchView('save')}],['暂停 / 恢复自动总结',()=>cdToggleAutoSummary()],['关闭',()=>{}]]){
+        cd31Button(m,text,()=>{m.remove();return fn()})
+      }
+    })
+  }
   const options={home:'首页',browse:'角色日记',archive:'剧情档案',graph:'状态与关系',save:'游戏存档盘',floors:'楼层与压缩',phone:'手机与大师',settings:'设置',more:'更多功能'}
   for(const [mode,name] of Object.entries(options)){
     if(mode==='home'||mode==='floors')cd31Node(nav,'small',mode==='home'?'主要':'整理与互动')

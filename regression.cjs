@@ -54,3 +54,24 @@ async function collect(){
 }
 
 ;(async()=>{await collect();await saves()})()
+
+function floorChecks(){
+ const env={}
+ for(const n of ['cdIsHCHidden','cd31Plan']){
+  const i=diary.findIndex(l=>l.startsWith('function '+n+'('))
+  vm.runInNewContext(diary.slice(i,diary.indexOf('}',i)+1).join('\n'),env)
+ }
+ const messages=Array.from({length:31},(_,i)=>({mes:String(i),is_system:true,extra:{cd_hidden:true}}))
+ messages.splice(8,3)
+ messages.push({mes:'ignored',is_system:true})
+ const recent=env.cd31Plan(messages,new Set(),25,'recent',true,new Set())
+ check('删楼后恢复剩余25层',recent.changes.length===25&&recent.changes[0].i===3&&recent.rows.length===28,recent.changes.length)
+ const all=env.cd31Plan(messages,new Set(),25,'all',true,new Set())
+ check('保留宿主系统消息',all.changes.length===28,all.changes.length)
+ messages.forEach(m=>{if(m.extra)m.is_system=false})
+ const batch=env.cd31Plan(messages,new Set([1,2]),25,'hide',true,new Set([1,2,3]))
+ check('批量保护',batch.changes.length===2,batch.changes.length)
+ const one=env.cd31Plan(messages,new Set(),25,'hide',false,new Set([3]))
+ check('逐层操作',one.changes.length===1&&one.changes[0].i===3,one.changes.length)
+}
+floorChecks()
