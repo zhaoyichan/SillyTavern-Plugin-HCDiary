@@ -1,9 +1,9 @@
 # 📘 角色日记（HCDiary）· 开发中心文档
-v2.25.1 使用 src/v31 下的 paper.js、secondary.js 和 presentation.css 实现页面与抽屉。修改后执行 node build-v31.cjs，再执行 node build-v31.cjs --check 和 node --check index.js。运行入口仍为 index.js、style.css。
+v2.25.2 使用 src/v31 下的 paper.js、secondary.js 和 presentation.css 实现页面与抽屉。首次构建先执行 npm ci --prefix tools/css --ignore-scripts。修改后执行 node build-v31.cjs，再执行 node build-v31.cjs --check 和 node --check index.js。运行入口仍为 index.js、style.css。
 
 > **本文档是后续所有维护/开发 HCDiary 插件的一站式总入口。新对话接手时，先读本文档。**
 > 最后更新：2027-01-01
-> 当前版本：v2.25.1（采集模式同轮隐藏修复）
+> 当前版本：v2.25.2（移动端兼容与摘要注入方式）
 
 ---
 
@@ -275,3 +275,10 @@ v2.25.1 使用 src/v31 下的 paper.js、secondary.js 和 presentation.css 实�
 
 ## v2.25.1 楼层可见性
 采集只登记命中摘要的消息。cdCollectedPrompts 在采集模式下临时匹配已登记回复之前连续的用户消息，遇到系统、空消息或其他回复即断开。可见性匹配不写入 processedFloors。设置即时隐藏与自动采集仍分别按 autoHideKeep 和 memoryOffset 保留最新楼层。首页与楼层页使用当前输入的 N，逐条和多选操作只作用于指定楼层。恢复只针对插件隐藏标记。升级前已有遗漏可重新执行隐藏，无需重新采集。
+
+## v2.25.2 移动端与可选历史摘要
+构建脚本按 tools/css 锁文件展开嵌套样式，再同步 style.css 和 index.js 中的同版本副本。cdEnsurePaperStyle 在挂载和打开时检查版本标记，外部样式缺失或过期时才插入副本。必须同时更新 manifest、脚本和样式。旧宿主若阻止所有内联样式，仍依赖正常加载 style.css。
+
+summaryLayout 默认 archive。history 只作用于发给 CHAT_COMPLETION_PROMPT_READY 的消息数组。src/v31/history.js 按当前会话 processedFloors、原标签和主线段落精确匹配。被隐藏的消息只发送摘要，按 user 或 assistant 身份排在下一条仍可唯一识别的可见消息之前。恢复原楼层且请求中仍有完整原文时不再额外发送该段。多义、编辑过、已压缩、上下文裁减后无锚点的段落留在集中档案。未创建跨会话索引。仅改设置不会重写历史。向量模式不走历史投影。
+
+回滚时先备份，恢复 v2.25.1 的完整插件目录并重启，不清理存档。

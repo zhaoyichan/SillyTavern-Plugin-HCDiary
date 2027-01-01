@@ -608,3 +608,34 @@ button.list-row:hover { background: var(--bg-subtle); }
  &[data-paper=browse] #cd-content .cd-diary-card .cd-entry{border:none!important;box-shadow:none!important;padding:5px 0!important;margin:0!important}
  .paperDiaryEdit .cd-editor-entry{height:105px!important;min-height:105px!important;line-height:1.55!important}
 }
+
+/* Stable shell metrics even when host rules target all controls and icons. */
+#cd-modal-root#cd-modal-root {
+ -webkit-text-size-adjust:100%;text-size-adjust:100%;
+ .paperBar,.paperWork,.paperHome,.paperHome .hero-actions,.paperBar .brand,.paperName{min-width:0;max-width:100%;box-sizing:border-box}
+ .paperBar{display:flex!important;align-items:center!important;flex-flow:row nowrap!important;height:48px!important;overflow:hidden}
+ .paperName,.paperHome .hero-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .paperBar .brand{overflow:hidden}
+ .paperBar .icon-btn{flex:0 0 32px!important;min-width:0!important;min-height:0!important;margin:0!important}
+ .paperHome .hero-actions{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important}
+ .paperHome .act-tile,.paperBar button,.paperWork .nav-item,.paperHome button.list-row{min-width:0!important;max-width:100%!important;box-sizing:border-box!important;appearance:none;-webkit-appearance:none;line-height:1.45!important}
+ .paperHome .act-tile{width:100%!important;margin:0!important;font-size:13px!important}
+ .paperHome .act-tile .sub{font-size:11px!important}
+ .paperHome .hero-title{max-width:100%;font-family:var(--font-serif)!important}
+ .paperHome .hero-head>div,.paperHome .hero>div>div{min-width:0}
+ :is(.paperBar,.paperHome,.paperGrid,.paperTabs,.sidebar) svg{flex:none!important;width:16px!important;height:16px!important;max-width:16px!important;min-width:0!important;min-height:0!important;stroke-width:1.75!important}
+ :is(.paperBar,.paperHome,.paperGrid,.paperTabs,.sidebar) svg,:is(.paperBar,.paperHome,.paperGrid,.paperTabs,.sidebar) svg *{fill:none!important;stroke:currentColor!important}
+ @media(max-width:820px){
+  .paperHome .act-tile{font-size:12px!important}
+  .paperWork,.cd-sheet{min-width:0!important;max-width:100vw!important}
+  .cd-sheet{height:100vh!important;height:100dvh!important}
+  .paperBar{padding:0 8px}
+  .paperBar .back-btn{width:auto!important;white-space:nowrap}
+ }
+}
+#cd-modal-root#cd-modal-root .paperWork button.btn,
+#cd-modal-root#cd-modal-root .paperWork button.seg-btn,
+#cd-modal-root#cd-modal-root .paperWork .toolbar button{width:auto;min-width:0;max-width:100%;box-sizing:border-box}
+#cd-modal-root#cd-modal-root .paperHome .floor-ctrl button,
+#cd-modal-root#cd-modal-root .paperHome .card-hd button{width:auto!important;min-width:0!important}
+#cd-modal-root#cd-modal-root #cd-s-archive-layout{max-width:100%;width:auto;min-width:0}
