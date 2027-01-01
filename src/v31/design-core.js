@@ -67,11 +67,16 @@ async function cd31Floors(host){
     const p=plan('only')
     buttons.children[0].textContent='恢复最近 '+num.value+' 层'
     buttons.children[1].textContent='只保留最近 '+num.value+' 层'
-    heading.textContent='聊天上下文 · '+p.rows.filter(r=>!r.hidden).length+' / '+p.rows.length+' 层可见'
+    heading.textContent='聊天楼层可见性 · '+p.rows.filter(r=>!r.hidden).length+' / '+p.rows.length+' 层可见'
     info.textContent='只保留将恢复 '+p.changes.filter(r=>!r.hide).length+' 层、隐藏 '+p.changes.filter(r=>r.hide).length+' 层。仅本次聊天。'
   }
   function render(){
     preview();entries.replaceChildren();strip.replaceChildren()
+    if(compact){
+      const rows=plan('recent').rows,vis=rows.filter(r=>!r.hidden).length
+      legend.textContent='● 可见 '+vis+'　 ● 未记录 '+rows.filter(r=>!r.recorded).length+'　 隐藏 '+(rows.length-vis)+'　 已记录 '+rows.filter(r=>r.recorded).length
+      buttons.lastElementChild.hidden=cd31Undo?.identity!==identity
+    }
     for(const r of plan('recent').rows.slice(-100)){
       const chip=cd31Button(strip,'',()=>apply('one',[{...r,hide:!r.hidden}]))
       chip.title='#'+r.i+' '+(r.hidden?'恢复':'隐藏');chip.setAttribute('aria-label',chip.title)
@@ -119,10 +124,36 @@ async function cd31Floors(host){
       cd31Busy=false;render()
     }
   }
+  box.classList.add('paperFloor','card')
+  heading.className='card-title'
+  const hd=cd31Node(box,'div');hd.className='card-hd'
+  hd.append(heading)
+  cd31Button(hd,'逐层明细',()=>cdPaperFloorDrawer(list)).className='btn sm'
+  const legend=strip.nextElementSibling
+  box.prepend(hd,strip,legend,bar,label,info,buttons)
   list.ontoggle=render
   num.oninput=protect.onchange=preview
   for(const [key,name] of Object.entries({recent:'恢复最近 N 层',only:'只保留最近 N 层',all:'全部恢复',undo:'撤销',show:'恢复勾选',hide:'隐藏勾选'}))
     cd31Button(buttons,name,()=>apply(key))
+  buttons.children[1].className='btn pri'
+  const compact=host.classList.contains('paperQuick')
+  if(compact){
+    const controls=cd31Node(box,'div');controls.className='floor-ctrl'
+    const wrap=cd31Node(controls,'div');wrap.className='num-wrap'
+    wrap.append('最近',num,'层')
+    box.insertBefore(controls,list)
+    const extra=cd31Node(list,'div')
+    extra.append(bar,label,info)
+    list.insertBefore(extra,entries)
+    controls.append(buttons);buttons.style.display='contents';num.style.width='46px'
+    buttons.children[0].className='btn sm sage'
+    const advanced=cd31Node(extra,'div')
+    advanced.append(buttons.children[2],buttons.children[4],buttons.children[5])
+    summary.textContent='批量、保护与更多选项'
+    const desc=cd31Node(hd,'p','点击色块可单独切换。「只保留最近 N 层」会恢复最近 N 层并隐藏更早非保护消息。')
+    desc.className='card-sub'
+    const title=cd31Node(hd,'div');title.append(heading,desc);hd.prepend(title)
+  }
   render()
 }
 async function cd31Editor(host,tab,title){
@@ -234,7 +265,7 @@ function cd31Nav(){
     if(mode==='home'||mode==='floors')cd31Node(nav,'small',mode==='home'?'主要':'整理与互动')
     const b=cd31Button(nav,name,()=>{
       if(mode==='settings')return document.getElementById('cd-btn-settings').click()
-      if(mode==='more')return cdMoreOpen()
+
       return cdSwitchView(mode)
     })
     b.dataset.mode=mode

@@ -23,6 +23,14 @@ function cd31SectionNav(host, groups, options={}) {
 function cd31SettingsNav(){
  const p=document.getElementById('cd-settings-panel');if(!p)return;
  let cards=[...p.querySelectorAll('.cds-card.cds-sec[data-cds]')];
+ const advanced=cards.find(c=>c.dataset.cds==='advanced')
+ if(advanced&&cards[0]!==advanced){
+  cards[0].before(advanced)
+  cards=[advanced,...cards.filter(c=>c!==advanced)]
+  const api=advanced.querySelector('[data-cds="api"] details')
+  if(api)api.open=true
+  cards.forEach((card,i)=>{const num=card.querySelector('.cds-no');if(num)num.textContent=String(i+1)})
+ }
  const groups=cards.map(c=>({key:c.dataset.cds,label:c.querySelector('.cds-gtitle')?.textContent.trim()||c.dataset.cds,target:c}));
  const nav=cd31SectionNav(p,groups,{title:'八组设置',label:'设置导航',filter:true,search:true,before:cards[0]});
  if(nav&&!nav._cd31Reset){nav._cd31Reset=true;nav.querySelector('.cd31sectionall')?.addEventListener('click',()=>nav._cd31Select('all'));}
@@ -30,9 +38,22 @@ function cd31SettingsNav(){
 function cd31RevealSetting(key){const nav=document.querySelector('#cd-settings-panel > .cd31sections');nav?._cd31Select?.(key||'all');}
 function cd31PhoneNav(){
  const host=document.querySelector('#cd-content .cdp-wall-content'); if(!host)return;
- const specs=[['chat','会话','#cdpChatSec'],['role','角色档案','#cdpCharSec'],['psy','心理大师','#cdpPsyRow']];
- cd31SectionNav(host,specs.map(([key,label,sel])=>({key,label,target:host.querySelector(sel)})),{title:'手机 · 会话与联系人'});
- const chat=host.querySelector('#cdpChatSec');if(!chat){const empty=document.createElement('p');empty.className='cd31softnote';empty.textContent='尚无会话。可从角色档案开始私聊，或使用右下角创建群聊。';host.querySelector('.cd31sections')?.after(empty);}
+ const tabs=cd31Node(host,'nav');tabs.className='paperTabs seg-bar';host.prepend(tabs)
+ const assistant=host.closest('.cdp-wrap').querySelector('.cdp-assist-row')
+ if(assistant)tabs.after(assistant)
+ const chats=host.querySelector('#cdpChatSec')||cd31Node(host,'p','尚无会话。可在联系人页选择角色发起私聊。')
+ const sections=[chats,host.querySelector('#cdpCharSec'),host.querySelector('#cdpPsyRow')]
+ tabs.after(...sections.filter(Boolean))
+ if(assistant)tabs.after(assistant)
+ function select(i){
+  sections.forEach((el,n)=>el?.classList.toggle('paperHidden',i!==n))
+  assistant?.classList.toggle('paperHidden',i!==0)
+  Array.from(tabs.children).forEach((el,n)=>el.classList.toggle('active',i===n))
+ }
+ ;['消息','联系人','心理大师','设置'].forEach((label,i)=>{
+  cd31Button(tabs,label,()=>i===3?cdPhoneSettings():select(i)).className='seg-btn'
+ })
+ select(0)
 }
 function cd31BindHistoryButton(head,load){
  if(!head)return;
@@ -40,16 +61,12 @@ function cd31BindHistoryButton(head,load){
  head.style.cursor='pointer';head.style.pointerEvents='auto';
  head.onclick=(ev)=>{ev.preventDefault();load();};head.onkeydown=(ev)=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();load();}};
 }
-function cd31VectorNav(){
- const host=document.querySelector('#cd-content .cd-egg');if(!host)return;
- const cards=[...host.querySelectorAll('.cd-egg-section')];const names=['剧情档案模式','角色日记模式','检索参数','重排参数','嵌入接口','保存与维护','检索测试'];
- const groups=cards.map((target,i)=>({key:'v'+i,label:target.querySelector('.cd-set-row > label,.cd-set-row > b,h4,h3')?.textContent.trim()||names[i]||('选项 '+(i+1)),target}));
- cd31SectionNav(host,groups,{title:'向量库设置',before:cards[0]});
-}
+function cd31VectorNav(...counts){cdPaperVector(...counts)}
 function cd31RitualNav(){
  const host=document.getElementById('cd-content');if(!host)return;
  const mods=[...host.querySelectorAll('.cd-rit-mod')];if(!mods.length)return;
  const nav=cd31SectionNav(host,mods.map((target,i)=>({key:'r'+i,label:target.querySelector('.cd-rit-name,.cd-rit-title,.cd-rit-hd b')?.textContent.trim()||('符契 '+(i+1)),target})),{title:'仪式模块'});
+
  if(nav){const small=cd31Node(nav,'small',mods.length+' 个模块 · 点击定位，原版开关和注入档位不变');small.className='cd31sectionresult';}
 }
 function cd31SavePreview(rec,charName){

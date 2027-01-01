@@ -240,11 +240,11 @@ function cdCharOptions(cur) {
 const PLUGIN_ID  = 'character-diary';
 const MODAL_ID   = 'cd-modal-root';
 const FAB_ID     = 'cd-fab';
-const PLUGIN_VERSION = '2.24.0';
+const PLUGIN_VERSION = '2.25.0';
 /* ★ FIX23：构建标识，用于定位用户跑的是哪批代码。
    CD_BUILD = 本版所基于的提交短 sha，配合 PLUGIN_VERSION 即可唯一确定版本；
    下次改动代码时请一并更新（无法自指自身 sha，故取基线）。 */
-const CD_BUILD = 'adedfae';
+const CD_BUILD = '3ccc082';
 const CD_BUILD_DATE = '2027-01-01';
 const REPO_URL = 'https://api.github.com/repos/zhaoyichan/SillyTavern-Plugin-HCDiary/releases/latest';
 /* ★ FIX32：更新探测的另外两条入口。
@@ -5843,6 +5843,7 @@ function cdRenderLog() {
       '</div>';
   }
   $('#cd-content').html(html);
+  if(cdViewMode==='system')cdPaperSystem()
 
   // ★ 事件委托（内容每次重渲染，不能直绑动态节点）
   $(document).off('click.cdlogv', '#cd-content .cd-logv-chip').on('click.cdlogv', '#cd-content .cd-logv-chip', function () {
@@ -9528,25 +9529,32 @@ function cdInjectModal() {
     // 保存设置
     cdSaveSettings({ themeMode: newTheme });
     // 更新图标 / 提示
-    $(this).html(`<i class="fa-regular fa-palette"></i>`);
+    $(this).text("◐");
     toastr.info(`面板主题：${cdThemeName(newTheme)}`);
   });
   cd31Nav();
+  cdPaperShell();
   $('#cd-btn-settings').on('click', function(){ $('#cd-body').hide(); cdRenderSettings(); var sp=document.getElementById('cd-settings-panel'); $('#cd-settings-panel').show(); cdCircleReveal(this, sp, true); try { cdSyncCrumb('__settings'); window._cdViewStack = window._cdViewStack || []; window._cdViewStack.push('__settings'); } catch (_eSet) {} });
   $('#cd-btn-forum').on('click', function(){ cdForumOpen(); });
   /* ★ 方案C：主 tab 已移除，导航改由「首页卡片网格 / 工具格 / 全部功能 / 面包屑返回」承担 */
   // ★ FIX10：返回上一屏，而不是一律弹回首页（原先从深层返回会被丢回顶层）
   $('#cd-hback').on('click', function () {
+    const forum=document.getElementById('cd-forum-overlay')
+    if(forum?.style.display==='flex'){
+      const panel=forum.querySelector('.panel.open,.paperForumLayer')
+      if(panel){forum.querySelector('.paperForumTabs')?.select(0);return}
+      forum.style.display='none';forum.replaceChildren();return
+    }
     var st = window._cdViewStack || [];
     st.pop();
     var prev = st[st.length - 1] || 'home';
-    cdSwitchView(prev === cdViewMode ? 'home' : prev);
+    cdSwitchView(prev);
   });
   $('#cd-hcrumb').on('click', function(){
     var st = window._cdViewStack || [];
     st.pop();
     var prev = st[st.length - 1] || 'home';
-    if (cdViewMode !== 'home') cdSwitchView(prev === cdViewMode ? 'home' : prev);
+    if (cdViewMode !== 'home') cdSwitchView(prev);
   });
   /* ★ FIX10：以上 11 个 #cd-tb-* 在 DOM 里根本没有对应元素（方案C 重构残留），
      jQuery 对空集合绑定静默成功，看起来「都实现好了」其实是死代码 —— 已删除。
@@ -9734,12 +9742,13 @@ function cdClosePanel() {
 
 async function cdRefreshPanelContent() {
   switch (cdViewMode) {
+    case 'system': cdRenderLog();break;
+    case 'more': case 'sitemap': cdPaperMenu(cdViewMode); break;
     case 'home':     await cdRenderHome(); break;
     case 'browse':   await cdRenderBrowse(); break;
     case 'graph':    await cdRenderGraph(); break;
     case 'archive':  await cdRenderArchive(); break;
     case 'floors':   await cdRenderFloors(); break;
-    case 'studio': cdViewMode='archive'; await cdRenderArchive();break;
     case 'clear':    cdRenderClear(); break;
     case 'export':   cdRenderExport(); break;
     case 'egg':      cdRenderEgg(); break;
@@ -10522,6 +10531,7 @@ function cdRenderInject() {
 
   $('#cd-content').html(html);
   cd31RitualNav();
+  cdPaperRituals(list);
 
   // ============ 事件绑定 ============
   const saveList = function (mut) {
@@ -10550,7 +10560,7 @@ function cdRenderInject() {
     const on = this.checked;
     saveList(function (arr) { if (arr[idx]) { arr[idx].enabled = on; return true; } return false; });
     showToast(on ? '已启用该符契' : '已停用该符契');
-    setTimeout(function () { cdRenderInject(); }, 200);
+    setTimeout(function () { if(cdViewMode==='inject')cdRenderInject(); }, 200);
   });
 
   // 档位
@@ -10559,7 +10569,7 @@ function cdRenderInject() {
     const val = $(this).attr('data-val');
     saveList(function (arr) { if (arr[idx] && arr[idx].variant !== val) { arr[idx].variant = val; return true; } return false; });
     showToast('档位已切换');
-    setTimeout(function () { cdRenderInject(); }, 200);
+    setTimeout(function () { if(cdViewMode==='inject')cdRenderInject(); }, 200);
   });
 
   // 位置
@@ -10568,7 +10578,7 @@ function cdRenderInject() {
     const val = $(this).attr('data-val');
     saveList(function (arr) { if (arr[idx] && arr[idx].position !== val) { arr[idx].position = val; return true; } return false; });
     showToast('注入位置：' + posLabel(val));
-    setTimeout(function () { cdRenderInject(); }, 200);
+    setTimeout(function () { if(cdViewMode==='inject')cdRenderInject(); }, 200);
   });
 
   // 复制
@@ -10581,15 +10591,13 @@ function cdRenderInject() {
   });
 
   // 编辑
-  $('#cd-content').off('click', '[data-role="edit"]').on('click', '[data-role="edit"]', function () {
+  $('#cd-content').off('click', '[data-role="edit"]').on('click', '[data-role="edit"]', async function () {
     const idx = +$(this).closest('.cd-rit-mod').attr('data-idx');
     const m = list[idx];
     const key = m.variant && m.texts[m.variant] ? m.variant : (Object.keys(m.texts || {})[0]);
-    const nameInput = prompt('符契名称：', m.name || '');
-    if (nameInput === null) return;
-    const newName = String(nameInput).trim() || m.name;
-    const newText = prompt('输入该符契的提示词原文（当前档位）：', m.texts[key] || '');
-    if (newText === null) return;
+    const result=await cdPaperForm('编辑符契','修改当前档位的名称和原文。',[['符契名称',m.name],['提示词原文',m.texts[key],true]])
+    if(!result||!this.isConnected)return
+    const newName=result[0].trim()||m.name,newText=result[1]
     saveList(function (arr) {
       if (!arr[idx]) return false;
       arr[idx].name = newName;
@@ -10597,42 +10605,40 @@ function cdRenderInject() {
       return true;
     });
     showToast('已保存');
-    setTimeout(function () { cdRenderInject(); }, 200);
+    setTimeout(function () { if(cdViewMode==='inject')cdRenderInject(); }, 200);
   });
 
   // 删除
-  $('#cd-content').off('click', '[data-role="del"]').on('click', '[data-role="del"]', function () {
+  $('#cd-content').off('click', '[data-role="del"]').on('click', '[data-role="del"]', async function () {
     const idx = +$(this).closest('.cd-rit-mod').attr('data-idx');
-    if (!window.confirm('确认删除该符契？')) return;
+    if (!await cdPaperForm('确认删除该符契？',list[idx].name,[],'删除')||!this.isConnected)return
     saveList(function (arr) { if (arr[idx]) { arr.splice(idx, 1); return true; } return false; });
     showToast('已删除');
-    setTimeout(function () { cdRenderInject(); }, 200);
+    setTimeout(function () { if(cdViewMode==='inject')cdRenderInject(); }, 200);
   });
 
   // 新增
-  $('#cd-content').off('click', '#cd-rit-add').on('click', '#cd-rit-add', function () {
-    const nm = prompt('新符契名称：');
-    if (nm === null) return;
-    const name = String(nm).trim();
-    if (!name) { showToast('名称不能为空'); return; }
-    const txt = prompt('输入该符契的提示词原文：');
-    if (txt === null) return;
+  $('#cd-content').off('click', '#cd-rit-add').on('click', '#cd-rit-add', async function () {
+    const result=await cdPaperForm('新增符契','',[['符契名称',''],['提示词原文','',true]])
+    if(!result||!this.isConnected)return
+    const name=result[0].trim(),txt=result[1]
+    if(!name)return showToast('名称不能为空')
     saveList(function (arr) {
       arr.push({ id: 'custom_' + Date.now(), name: name, icon: 'custom', enabled: true, variant: 'default', position: 'before', desc: '自定义注入规则', texts: { default: String(txt) } });
       return true;
     });
     showToast('已新增符契：' + name);
-    setTimeout(function () { cdRenderInject(); }, 200);
+    setTimeout(function () { if(cdViewMode==='inject')cdRenderInject(); }, 200);
   });
 
   // 恢复默认符契：把命运骰/好感引擎等重置回最新默认文案（覆盖旧设置快照）
-  $('#cd-content').off('click', '#cd-rit-reset').on('click', '#cd-rit-reset', function () {
-    if (!window.confirm('将把全部符契恢复为最新默认提示词（命运骰/好感引擎），自建与改动会被覆盖。确定？')) return;
+  $('#cd-content').off('click', '#cd-rit-reset').on('click', '#cd-rit-reset', async function () {
+    if (!await cdPaperConfirm('将把全部符契恢复为最新默认提示词（命运骰/好感引擎），自建与改动会被覆盖。确定？')) return;
     const defs = (DEFAULT_SETTINGS && Array.isArray(DEFAULT_SETTINGS.ritualInjects)) ? JSON.parse(JSON.stringify(DEFAULT_SETTINGS.ritualInjects)) : [];
     cdSaveSettings({ ritualInjects: defs });
     if (cdRegisterInjection) cdRegisterInjection();
     showToast('已恢复为最新默认符契');
-    setTimeout(function () { cdRenderInject(); }, 200);
+    setTimeout(function () { if(cdViewMode==='inject')cdRenderInject(); }, 200);
   });
 }
 
@@ -10820,11 +10826,6 @@ function cdDashCardBody(id, st) {
     case 'phone':
       return { n: st.phoneChats, u: '个会话', badge: 0,
         sub: st.phoneChats ? ('最近：' + st.phoneLatest) : '暂无会话', bar: -1 };
-    case 'studio':
-      /* ★ FIX19：数字全部来自 cdStudioCountItems() 的真实条目统计；一条都没有时显示「—」，不写死 0 */
-      if (!st.studioItems) return { n: '—', u: '', badge: 0, sub: '还没有可管理的内容', bar: -1 };
-      return { n: st.studioItems, u: '项', badge: 0,
-        sub: '日记 ' + st.studioDiary + ' 篇 · 档案 ' + st.studioArc + ' 段', bar: -1 };
     case 'archive':
       return { n: st.arcEntries, u: '条', badge: 0,
         sub: st.arcEntries ? (st.arcSize + ' 字 · 主线/支线/状态/未解') : '档案还是空的', bar: -1 };
@@ -10860,7 +10861,7 @@ function cdDashOrderedCards(s) {
      ⚠ FIX18d 修一个真 bug：用户从没排过序时（kept 为空 = 最常见情况），
        原写法会把「内容管理」插到 eff 第 0 位 → 内容管理排第一、日记卡被挤到第二。
        现在分两种情况：
-         - 没排过序 → 直接用默认顺序（日记 / 内容管理 / 剧情档案 / 状态 / 存档）
+         - 没排过序 → 直接用默认顺序（日记 / 剧情档案 / 状态 / 存档）
          - 排过序   → 保留用户给的相对顺序，「内容管理」插到「日记」后面，其余按默认顺序补齐 */
   let eff;
   if (!kept.length) {
@@ -11214,29 +11215,7 @@ async function cdRenderHome() {
   }).join('') + '</div>';
 
   $('#cd-content').html(h);
-  const hero=document.createElement('section');hero.className='cd31 hero31'
-  const chat=SillyTavern.getContext()
-  cd31Node(hero,'small',_asOn?'● 自动总结中':'○ 总结已暂停')
-  cd31Node(hero,'h2',chat.name2||chat.chatId||'角色日记')
-  cd31Node(hero,'small',_pendN+' 层待总结 · '+chat.chat.length+' 层对话')
-  const progress=cd31Node(hero,'progress');progress.max=chat.chat.length||1;progress.value=Math.max(0,chat.chat.length-_pendN)
-  const actions=cd31Node(hero,'div')
-  cd31Button(actions,'立即总结',()=>cdRunDiary({manual:true}))
-  cd31Button(actions,_asOn?'暂停总结':'开启总结',()=>cdToggleAutoSummary())
-  cd31Button(actions,'压缩档案',async()=>{await cdSwitchView('floors');document.querySelector('#cd-do-compress')?.scrollIntoView({block:'center'})})
-  cd31Button(actions,'记忆存档',()=>cdSwitchView('save'))
-  document.querySelector('#cd-content').prepend(hero)
-  const quick=document.createElement('div');hero.after(quick)
-  const group=document.createElement('div');group.className='cd31 home31'
-  cd31Node(group,'strong','整理与配置')
-  for(const [label,key] of [['楼层管理与压缩','floors'],['手机与小助手','phone'],['设置','settings'],['更多功能','more']]){
-    cd31Button(group,label+'　›',()=>document.querySelector('.cd31nav [data-mode="'+key+'"]').click())
-  }
-  document.querySelector('#cd-hgrid')?.after(group)
-  const intro=hero.parentNode.querySelector('.cd-intro')
-  if(intro)hero.parentNode.append(intro)
-  await cd31Floors(quick)
-
+  await cdPaperHome(_asOn,_pendN,edit)
   cdHomeSyncTabbar('home');
   if (typeof cdTourInit === 'function') { try { cdTourInit(); } catch (e) {} }   // ★ FIX3
 }
@@ -11473,10 +11452,11 @@ function cdMarkSettingsClean() {
    并把名字统一成入口卡片上的叫法，避免面包屑与按钮文案对不上。 */
 var CD_VIEW_LABEL = { home: '首页', browse: '日记', archive: '剧情', graph: '状态', save: '存档', phone: '手机', inject: '注入',
   vector: '向量库', manage: '数据管理', floors: '楼层补写', backfill: '回填', clear: '清理', timeline: '时间线', export: '导出',
-  studio: '内容管理', prompt: '提示词',
+  prompt: '提示词',
   egg: '彩蛋', log: '日志', changelog: '更新日志', help: '帮助', forum: '论坛', theatre: '剧场', table: '情报表',
   __settings: '设置', __forum: '论坛' };
 function cdSyncCrumb(mode) {
+  cdPaperActive(mode)
   // 首页本身不显示面包屑（避免「首页 / 首页」这种空壳）
   var lb = (mode && mode !== 'home') ? (CD_VIEW_LABEL[mode] || '') : '';
   var cr = document.getElementById('cd-hcrumb');
@@ -11485,7 +11465,7 @@ function cdSyncCrumb(mode) {
     cr.innerHTML = lb ? ('首页 <i>/</i> <b>' + lb + '</b>') : '';
     cr.style.display = lb ? '' : 'none';
   }
-  if (bk) bk.style.display = (mode && mode !== 'home') ? '' : 'none';
+  if (bk) bk.style.display = (mode && mode !== 'home') ? 'inline-flex' : 'none';
 }
 
 /* ---------------- 封面图（日记卡 / 存档槽） ----------------
@@ -11538,6 +11518,10 @@ function cdHomeSyncTabbar(mode) {
 }
 
 async function cdSwitchView(mode, el) {
+  document.querySelector('#cd-modal-root .paperMask')?.dismiss()
+
+  if(mode==='__settings')return document.getElementById('cd-btn-settings').click()
+  document.getElementById('cd-body').scrollTop=0
   document.querySelectorAll('.cd31nav button').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));
   // ★ FIX10：切走视图就停掉教程计时器（原先切到设置/日志后仍在每 5.2 秒空转）
   try { if (typeof cdTourTimer !== 'undefined' && cdTourTimer) { clearInterval(cdTourTimer); cdTourTimer = null; } } catch (_eT) {}
@@ -11835,7 +11819,6 @@ const CD_JUMP_TARGETS = {
   'diary':     { t: 'view', view: 'browse',   label: '角色日记' },
   'archive':   { t: 'view', view: 'archive',  label: '剧情档案' },
   'log':       { t: 'view', view: 'log',      label: '日志' },
-  'studio':    { t: 'view', view: 'archive',   label: '剧情档案' },
   'timeline':  { t: 'view', view: 'theatre',  label: '时间线' },
   'savepage':  { t: 'view', view: 'save',     label: '存档' },
   'injpage':   { t: 'view', view: 'inject',   label: '注入预览' },
@@ -12698,6 +12681,7 @@ async function cdRenderBrowse(filterText = '', filterChar = '') {
   html += '</div>';
   $('#cd-content').html(html);
   await cd31Editor(document.querySelector('#cd-content'),'diary','日记');
+  cdPaperSections('diary');
   // 记住概览折叠状态
   $('#cd-content .cd-browse-overview-wrap').off('toggle').on('toggle', function () {
     localStorage.setItem('cdBrowseOverviewOpen', this.open ? '1' : '0');
@@ -12777,7 +12761,7 @@ async function cdRenderBrowse(filterText = '', filterChar = '') {
     const curData = await cdGetData();
     const entry = curData.diaries[name]?.[idx];
     if (!entry) return;
-    cdShowEntryEditor(name, idx, entry, curData);
+    cdShowEntryEditor(name, idx, entry, entryDiv[0]);
   });
 
   // 心理补全按钮
@@ -12846,7 +12830,7 @@ async function cdRenderBrowse(filterText = '', filterChar = '') {
   // ★ 撤销/复原按钮（写在浏览视图事件绑定内，但点击时切到对应视图刷新）
   $('#cd-content').off('click', '#cd-do-undo').on('click', '#cd-do-undo', async function () {
     if (!_cdSnapshot) return;
-    if (!confirm('撤销上次写日记的结果？')) return;
+    if (!await cdPaperConfirm('撤销上次写日记的结果？')) return;
     await cdSaveData(_cdSnapshot);
     _cdSnapshot = null;
     await cdRefreshInjection();
@@ -12868,7 +12852,10 @@ function highlightMatch(text, keyword) {
 }
 
 /** 弹出单条日记编辑器 */
-function cdShowEntryEditor(name, idx, entry, data) {
+function cdShowEntryEditor(name, idx, entry, card) {
+  if(!card?.isConnected||card.querySelector('.paperDiaryEdit'))return;
+  const identity=cd31Identity(),snapshot=JSON.stringify(entry);
+
   // 创建一个简单模态编辑器
   const editorId = 'cd-editor-' + Date.now();
   const overlay = $(`<div class="cd-editor-overlay" id="${editorId}">
@@ -12909,11 +12896,19 @@ function cdShowEntryEditor(name, idx, entry, data) {
       </div>
     </div>
   </div>`);
-  // ★ 修复：挂载到 documentElement 而非 body，避免被主面板遮挡
-  $(document.documentElement).append(overlay);
-  overlay.fadeIn(150);
-
-  const close = () => overlay.remove();
+  const form=overlay[0],body=form.querySelector('.cd-editor-body')
+  form.className='paperDiaryEdit'
+  const advanced=cdPaperEl(body,'details','paperDiaryExtra')
+  cd31Node(advanced,'summary','日期、心情、态度、心声与关键事件')
+  for(const field of body.querySelectorAll('.cd-editor-field')){
+    if(!field.querySelector('.cd-editor-entry'))advanced.append(field)
+  }
+  card.classList.add('paperEditing')
+  card.append(form)
+  const area=form.querySelector('.cd-editor-entry')
+  area.focus({preventScroll:true})
+  form.scrollIntoView({block:'nearest'})
+  const close=()=>{card.classList.remove('paperEditing');overlay.remove()}
   overlay.find('.cd-editor-close, .cd-editor-cancel').on('click', close);
   overlay.on('click', function (e) { if (e.target === this) close(); });
 
@@ -12932,6 +12927,7 @@ function cdShowEntryEditor(name, idx, entry, data) {
     };
     try {
       const curData = await cdGetData();
+      if(cd31Identity()!==identity||!form.isConnected)throw Error('聊天或页面已变化，请重新进入')
       // ★ 修复「保存不了」：改用 message_id 稳定定位，避免 idx(数组下标)
       //   因数据顺序/长度变化而失效，从而误走「保存失败：数据已变化」。
       let targetIdx = idx;
@@ -12949,6 +12945,7 @@ function cdShowEntryEditor(name, idx, entry, data) {
         if (_foundIdx !== -1) targetIdx = _foundIdx;
       }
       if (curData.diaries[name]?.[targetIdx] !== undefined) {
+        if(JSON.stringify(curData.diaries[name][targetIdx])!==snapshot)throw Error('日记已经更新，请重新打开编辑器')
         curData.diaries[name][targetIdx] = updated;
         await cdSaveData(curData);
         await cdRefreshInjection();
@@ -13477,6 +13474,7 @@ async function cdRenderGraph() {
     `<div class="cd-st-manage-bar"><button type="button" class="cd-st-manage-btn" id="cd-st-manage-btn">批量管理</button><span class="cd-st-manage-ops"><span>已选 <b id="cd-st-sel-num">0</b> 项</span><button type="button" class="del" id="cd-st-del">删除选中</button><button type="button" class="cancel" id="cd-st-cancel">取消</button></span></div>`
   );
   await cd31Editor(document.querySelector('#cd-content'),'rel','人物关系');
+  cdPaperSections('rel');
   // ★ 状态页批量管理（多选删除 任务/物品/角色状态）事件绑定（委托，防 DOM 未插入失效）
   try {
     $('#cd-content').off('click', '#cd-st-manage-btn').on('click', '#cd-st-manage-btn', function () {
@@ -13939,6 +13937,7 @@ try {
 
   $('#cd-content').append(_archEditBlock);
   await cd31Editor(document.querySelector('#cd-content'),'arc','剧情档案');
+
   // ★ FIX35 一键复制：一次性 off('.archcopy') 再连续 on，
   //   不要每个选择器各写一遍 off —— 会把彼此清掉（FIX19c 教训）。
   $('#cd-content').off('.archcopy')
@@ -14135,7 +14134,7 @@ try {
   $('#cd-content').off('click', '#cd-tl-del-selected').on('click', '#cd-tl-del-selected', async function () {
     const sel = $('#cd-content .cd-tl-cb:checked');
     if (!sel.length) { if (typeof toastr !== 'undefined') toastr.warning('请先勾选要删除的时间线条目'); return; }
-    if (typeof confirm === 'function' && !confirm(`确定删除选中的 ${sel.length} 条时间线内容？将从剧情档案中移除。`)) return;
+    if (typeof confirm === 'function' && !await cdPaperConfirm(`确定删除选中的 ${sel.length} 条时间线内容？将从剧情档案中移除。`)) return;
     try {
       const d = await cdGetData();
       let removed = 0;
@@ -14234,12 +14233,14 @@ try {
       var arrow = '<span class="cd-arc-v6-arrow"><i class="fa-solid fa-chevron-down"></i></span>';
       var det = $('<details class="cd-arc-v6-group" open></details>');
       det.append($('<summary style="color:' + (col||'inherit') + '"></summary>').html(h4.html() + arrow));
+      det.prop('open',false);
       det.append($('<div class="cd-arc-v6-body"></div>').append(g.children(':not(h4)')));
       g.replaceWith(det);
     });
     content.find('.cd-tl-tabs').remove();
   })();
 
+  cdPaperSections('arc');
 }
 
 /** 楼层管理器：浏览所有AI楼层，勾选要补写的 */
@@ -14652,7 +14653,7 @@ function cdPromptSavePane(kind) {
   return back.append === all[kind].append && back.override === all[kind].override && back.useOverride === all[kind].useOverride;
 }
 
-async function cdRenderPromptPage() {
+async function cdRenderPromptPage(embedded=false) {
   var esc = (typeof _cdEsc === 'function') ? _cdEsc : function (x) { return String(x == null ? '' : x); };
   var tabs = CD_PROMPT_KINDS.map(function (k) {
     return '<div class="cd-studio-tab' + (k.key === _cdPromptTab ? ' on' : '') + '" data-pc-tab="' + k.key + '">' +
@@ -14675,7 +14676,9 @@ async function cdRenderPromptPage() {
       '<div id="cd-pc-body"></div>' +
     '</div>';
 
-  $('#cd-content').html(h);
+  if(embedded===true)$('#cd-content').append('<div class="group-label">提示词编辑中心</div>'+h)
+  else $('#cd-content').html(h);
+
   cdPromptPaintPane(_cdPromptTab);
 
   /* ★ 一次性 off 再连续 on（铁律 5：多个选择器各写一遍 off.on 会互相残杀） */
@@ -14695,10 +14698,10 @@ async function cdRenderPromptPage() {
     if (w) w.style.display = this.checked ? '' : 'none';
   });
 
-  $sc.on('click.prompt', '#cd-pc-loaddef', function () {
+  $sc.on('click.prompt', '#cd-pc-loaddef', async function () {
     var t = document.getElementById('cd-pc-override');
     if (!t) return;
-    if (String(t.value || '').trim() && !confirm('这个框里已经有内容了，载入默认会把它覆盖掉。继续？')) return;
+    if (String(t.value || '').trim() && !await cdPaperConfirm('这个框里已经有内容了，载入默认会把它覆盖掉。继续？')) return;
     t.value = cdPromptDefaultText(_cdPromptTab);
   });
 
@@ -14708,8 +14711,8 @@ async function cdRenderPromptPage() {
     else { toastr.error('保存失败：设置没写进去，请看日志'); }
   });
 
-  $sc.on('click.prompt', '#cd-pc-reset', function () {
-    if (!confirm('确定清空这一块的自定义（追加和接管都恢复为空）？清空后就是官方原文。')) return;
+  $sc.on('click.prompt', '#cd-pc-reset', async function () {
+    if (!await cdPaperConfirm('确定清空这一块的自定义（追加和接管都恢复为空）？清空后就是官方原文。')) return;
     var s = cdGetSettings();
     var all = Object.assign({}, (s && s.promptCustom) || {});
     all[_cdPromptTab] = { append: '', override: '', useOverride: false };
@@ -14964,8 +14967,8 @@ async function cdRenderFloors() {
         batches.push(unrecordedAi.slice(i, i + batchSize));
       }
       if (unrecordedAi.length > 100) {
-        if (!confirm(`检测到 ${unrecordedAi.length} 个历史楼层未记录，将分 ${batches.length} 批写入（每批 ${batchSize} 楼），确定继续？`)) return;
-      } else if (!confirm(`检测到 ${unrecordedAi.length} 个历史楼层未记录，将分 ${batches.length} 批写入，确定继续？`)) {
+        if (!await cdPaperConfirm(`检测到 ${unrecordedAi.length} 个历史楼层未记录，将分 ${batches.length} 批写入（每批 ${batchSize} 楼），确定继续？`)) return;
+      } else if (!await cdPaperConfirm(`检测到 ${unrecordedAi.length} 个历史楼层未记录，将分 ${batches.length} 批写入，确定继续？`)) {
         return;
       }
       for (let bi = 0; bi < batches.length; bi++) {
@@ -15346,7 +15349,7 @@ async function cdRegenSingleEntry(name, idx) {
  * ★ 删除单条日记（仅移除本条，不影响楼层 / 剧情档案 / 时间线）。
  */
 async function cdDeleteSingleEntry(name, idx) {
-  if (typeof confirm === 'function' && !confirm('删除这条日记？此操作仅移除本条日记，不影响楼层与时间线。')) return false;
+  if (typeof confirm === 'function' && !await cdPaperConfirm('删除这条日记？此操作仅移除本条日记，不影响楼层与时间线。')) return false;
   const data = await cdGetData();
   const list = data.diaries?.[name];
   if (!Array.isArray(list) || list[idx] === undefined) { if (typeof toastr !== 'undefined') toastr.warning('未找到该日记'); return false; }
@@ -15823,7 +15826,7 @@ function cdRenderExport() {
     // 弹出一个选择角色的模态
     const charHtml = names.map(n => `<label style="display:block;padding:4px 0;font-size: calc(0.7rem * var(--cd-fs, 1));"><input type="radio" name="cd-bio-char" value="${escapeAttr(n)}"> ${escapeHtml(n)}</label>`).join('');
     const modal = $(`
-      <div class="cd-overlay" style="position:fixed;inset:0;z-index:2000002;background:rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;">
+      <div class="cd-overlay paperBio" style="position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;">
         <div style="background:#fcfaf6;border-radius:12px;padding:16px;max-width:280px;width:90%;">
           <h3 style="font-size: calc(0.8rem * var(--cd-fs, 1));margin:0 0 8px;color:#4a3a2a;">选择角色</h3>
           ${charHtml}
@@ -17244,11 +17247,18 @@ async function cdRenderEgg() {
     }
   });
 
+  cdPaperEgg(data);
   $('#cd-egg-refresh').off('click').on('click', () => cdRenderEgg());
 }
 
 /* ============================== 版本更新日志 ============================== */
 const CHANGELOG = [
+  {version:'v2.25.0',date:'2027-01-01',items:[
+    '重构首页、角色日记、剧情档案、状态关系、存档、楼层、手机和设置，适配窄屏导航与逐层返回。',
+    '日记支持人物筛选、行内编辑和批量管理。取消独立内容管理页，保留各业务页编辑、数据管理和历史记录。',
+    '论坛分栏横向滚动，群管理集中显示公告与成员操作。向量索引显示真实数量，高级参数可展开。',
+    '延续原存档格式及防覆盖检查。更新前建议导出备份。'
+  ]},
   {
     version: 'v2.24.0',
     date: '2027-01-01',
@@ -18390,7 +18400,7 @@ function cdStudioApplyEdit(data, ref, patch) {
     }
     return false;
   } catch (e) {
-    try { cdLog('[内容管理] 写入失败', e); } catch (_e) {}
+    try { cdLog('[条目编辑] 写入失败', e); } catch (_e) {}
     return false;
   }
 }
@@ -18551,7 +18561,7 @@ async function cdStudioDelete(ids, tab, refs) {
         .forEach(function (i) { if (arr[i] !== undefined) { arr.splice(i, 1); n++; } });
     }
   } catch (e) {
-    try { cdAddLog('error', '[内容管理·删除] 异常: ' + (e && e.message)); } catch (_e) {}
+    try { cdAddLog('error', '[条目删除] 异常: ' + (e && e.message)); } catch (_e) {}
     return 0;
   }
   await cdSaveData(data);
@@ -18594,7 +18604,7 @@ function cdStudioConfirmDialog(title, bodyHtml, items, onOk) {
   $('#cd-studio-dlg-cancel').off('click.studio').on('click.studio', close);
   $('#cd-studio-dlg-ok').off('click.studio').on('click.studio', async function () {
     close();
-    try { await onOk(); } catch (e) { toastr.error(e.message);try { cdAddLog('error', '[内容管理] 确认后操作失败: ' + (e && e.message)); } catch (_e) {} }
+    try { await onOk(); } catch (e) { toastr.error(e.message);try { cdAddLog('error', '[条目编辑] 确认后操作失败: ' + (e && e.message)); } catch (_e) {} }
   });
 }
 
@@ -18632,10 +18642,7 @@ async function cdRenderManage() {
 
   // 确认对话框
   function confirmDelete(msg) {
-    return new Promise(resolve => {
-      const c = confirm(msg);
-      resolve(c);
-    });
+    return cdPaperConfirm(msg);
   }
 
   // 渲染分类卡片
@@ -18797,6 +18804,7 @@ async function cdRenderManage() {
 
   $('#cd-content').html(html);
   await cd31Editor(document.querySelector('#cd-content'),'card','卡牌');
+  cdPaperSections('card');
 
   // ★ 全选/取消全选
   // ★ 备份/恢复
@@ -18818,12 +18826,13 @@ async function cdRenderManage() {
     if (typeof toastr !== 'undefined') toastr.success('已从备份恢复');
     cdRenderManage();
   });
-  $('#cd-content').off('click', '.cd-bk-del').on('click', '.cd-bk-del', function () {
+  $('#cd-content').off('click', '.cd-bk-del').on('click', '.cd-bk-del', async function () {
     const idx = parseInt($(this).data('idx'), 10);
     const own=cd31ReadBackupList(cd31BackupKey())
     const legacy=idx>=own.length
     const arr=legacy?cd31ReadBackupList(CD_BACKUP_KEY):own
-    if(!confirm('永久删除这份备份？'))return
+    if(!await cdPaperConfirm('永久删除这份备份？'))return
+    if(JSON.stringify(arr)!==JSON.stringify(cd31ReadBackupList(legacy?CD_BACKUP_KEY:cd31BackupKey())))return toastr.warning('备份列表已变化，请刷新核对')
     arr.splice(legacy?idx-own.length:idx,1)
     localStorage.setItem(legacy?CD_BACKUP_KEY:cd31BackupKey(),JSON.stringify(arr))
     cdRenderManage()
@@ -19220,6 +19229,7 @@ async function cdRenderTable() {
 
     $('#cd-content').html(html);
   await cd31Editor(document.querySelector('#cd-content'),'snap','快照');
+  cdPaperSections('snap');
 
     // —— 事件绑定 ——
     $('#cd-lt-save').off('click').on('click', function () {
@@ -19469,21 +19479,21 @@ async function cdRenderVector() {
       <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;">
         <button class="cd-btn-primary" id="cd-vec-save"><i class="fa-regular fa-floppy-disk"></i> 保存设置</button>
         ${vectors.length > 0 ? `
-          <button class="cd-btn-secondary" id="cd-vec-rebuild"><i class="fa-regular fa-rotate"></i> 重建所有向量</button>
+          <button class="cd-btn-secondary" id="cd-vec-rebuild">重建档案索引</button>
           <button class="cd-btn-danger" id="cd-vec-clear"><i class="fa-regular fa-trash-can"></i> 清空向量库</button>
-        ` : ''}
+        ` : `<button class="cd-btn-secondary" id="cd-vec-rebuild">构建档案索引</button>`}
         <button class="cd-btn-secondary" id="cd-vec-test"><i class="fa-regular fa-flask"></i> 测试检索</button>
         ${diaryVectors.length > 0 ? `
-          <button class="cd-btn-secondary" id="cd-vec-diary-rebuild"><i class="fa-regular fa-rotate"></i> 重建日记向量</button>
+          <button class="cd-btn-secondary" id="cd-vec-diary-rebuild">重建日记索引</button>
           <button class="cd-btn-danger" id="cd-vec-diary-clear"><i class="fa-regular fa-trash-can"></i> 清空日记库</button>
-        ` : ''}
+        ` : `<button class="cd-btn-secondary" id="cd-vec-diary-rebuild">构建日记索引</button>`}
         <button class="cd-btn-secondary" id="cd-vec-diary-test"><i class="fa-regular fa-flask"></i> 日记测试检索</button>
       </div>
       <div id="cd-vec-test-result" style="margin-top:8px;font-size: calc(0.62rem * var(--cd-fs, 1));color:#6b5a48;"></div>
     </div>
   `);
 
-  cd31VectorNav();
+  cd31VectorNav(vectors.length,archive ? cdCountArchiveEntries(archive) : 0,diaryVectors.length,diaryTotal);
   // 记录当前点选的向量嵌入来源（初始取已保存的 ve.source）
   window._cdEditVecSource = ve.source || 'tavern';
   
@@ -19670,7 +19680,7 @@ async function cdRenderVector() {
   
   // 清空向量库
   $('#cd-vec-clear').off('click').on('click', async function () {
-    if (!confirm('确定清空所有向量数据？')) return;
+    if (!await cdPaperConfirm('确定清空所有向量数据？')) return;
     const d = await cdGetData();
     d.archiveVectors = [];
     await cdSaveData(d);
@@ -19680,7 +19690,7 @@ async function cdRenderVector() {
   
   // 重建所有向量
   $('#cd-vec-rebuild').off('click').on('click', async function () {
-    if (!confirm('将从头开始重新向量化所有剧情档案事件，可能需要一定时间。确定继续？')) return;
+    if (!await cdPaperConfirm('将从头开始重新向量化所有剧情档案事件，可能需要一定时间。确定继续？')) return;
     const d = await cdGetData();
     d.archiveVectors = [];
     await cdSaveData(d);
@@ -19701,7 +19711,8 @@ async function cdRenderVector() {
       $('#cd-vec-test-result').html('<p style="opacity:0.5;">向量库为空，无法测试。</p>');
       return;
     }
-    const sample = vectors[Math.floor(Math.random() * vectors.length)];
+    const query=document.getElementById('cd-paper-query')?.value.trim()
+    const sample = query?{text:query}:vectors[Math.floor(Math.random() * vectors.length)];
     const topK = parseInt($('#cd-vec-topk').val()) || 5;
     const results = await cdSearchVectors(sample.text, vectors, topK);
     const resultHtml = `
@@ -19724,7 +19735,7 @@ async function cdRenderVector() {
 
   // 清空日记向量库
   $('#cd-vec-diary-clear').off('click').on('click', async function () {
-    if (!confirm('确定清空所有日记向量数据？')) return;
+    if (!await cdPaperConfirm('确定清空所有日记向量数据？')) return;
     const d = await cdGetData();
     d.diaryVectors = [];
     await cdSaveData(d);
@@ -19734,7 +19745,7 @@ async function cdRenderVector() {
 
   // 重建日记向量库
   $('#cd-vec-diary-rebuild').off('click').on('click', async function () {
-    if (!confirm('将从头开始重新向量化所有角色日记，可能需要一定时间。确定继续？')) return;
+    if (!await cdPaperConfirm('将从头开始重新向量化所有角色日记，可能需要一定时间。确定继续？')) return;
     const d = await cdGetData();
     d.diaryVectors = [];
     await cdSaveData(d);
@@ -19756,7 +19767,8 @@ async function cdRenderVector() {
       toastr.info('日记向量库为空，无法测试');
       return;
     }
-    const sample = diaryVectors[Math.floor(Math.random() * diaryVectors.length)];
+    const query=document.getElementById('cd-paper-query')?.value.trim()
+    const sample = query?{text:query}:diaryVectors[Math.floor(Math.random() * diaryVectors.length)];
     const topK = parseInt($('#cd-vec-topk').val()) || 5;
     const results = await cdSearchVectors(sample.text, diaryVectors, topK);
     const resultHtml = `
@@ -21001,7 +21013,7 @@ function cdForumOpen(){
     ov=document.createElement('div'); ov.id='cd-forum-overlay';
     ov.style.cssText='position:absolute;inset:0;z-index:2000010;display:none;background:#fafbfc;overflow:hidden;border-radius:14px;';
     // 作为面板最后一个子元素，绝对定位覆盖整个面板区域
-    panel.appendChild(ov);
+    (panel.querySelector('.paperWork')||panel).appendChild(ov);
   }
   ov.innerHTML='<div style="pointer-events:auto;width:100%;height:100%;overflow:hidden;background:#fafbfc;">'+CD_FORUM_HTML+'</div>';
   // 防御：清除可能残留的全屏遮罩（防止遮挡 nav/按钮）
@@ -21986,7 +21998,8 @@ function _cfMountV2(){
 
   // ===== 渲染帖子流（支持板块过滤 + 多选删除） =====
   var multiMode=false, multiSel=new Set(), forumQuery='';
-  function filteredForumPosts(){return POSTS.filter(p=>(curBoard!=='fav'||p.fav)&&(!forumQuery||[p.title,p.text,p.auth,p.world].some(v=>String(v||'').toLocaleLowerCase().includes(forumQuery))))}
+  let paperWorld=''
+  function filteredForumPosts(){return POSTS.filter(p=>(!paperWorld||p.world===paperWorld)&&(curBoard!=='fav'||p.fav)&&(!forumQuery||[p.title,p.text,p.auth,p.world].some(v=>String(v||'').toLocaleLowerCase().includes(forumQuery))))}
   var forumFeed=R.querySelector('#feed');if(forumFeed){var searchWrap=document.createElement('div');searchWrap.className='cd31forumsearch';var inp=document.createElement('input');inp.type='search';inp.placeholder='搜索帖子、作者或世界';inp.setAttribute('aria-label',inp.placeholder);var clear=document.createElement('button');clear.type='button';clear.textContent='清空';searchWrap.append(inp,clear);forumFeed.before(searchWrap);function applySearch(){forumQuery=inp.value.trim().toLocaleLowerCase();multiSel.clear();paintMulti();renderFeed();}inp.addEventListener('input',applySearch);clear.onclick=()=>{inp.value='';applySearch();};}
   function paintMulti(){
     var bar=R.querySelector('#cfMultiBar'); if(bar) bar.style.display=multiMode?'flex':'none';
@@ -22003,29 +22016,7 @@ function _cfMountV2(){
     list.forEach(function(p,idx0){
       var i=POSTS.indexOf(p);
       var d=document.createElement('div'); d.className='hp-post'+(multiSel.has(p)?' multi-on':''); d.dataset.i=i;
-      var tc=HOME_TYPE[p.type||'x']||HOME_TYPE.d;
-      var rec=(p.replies&&p.replies.length)?p.replies.length:0;
-      d.innerHTML=
-        (multiMode?('<div class="p-multi" data-i="'+i+'" style="position:absolute;left:8px;top:8px;z-index:3;width:16px;height:16px;border-radius:4px;border:1.5px solid var(--c-send);background:'+(multiSel.has(p)?'var(--c-send)':'var(--c-input)')+';display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--c-send-txt);font-weight:700;">'+(multiSel.has(p)?'✓':'')+'</div>') : '')+
-        '<div class="hp-cover" style="background:linear-gradient(135deg,'+tc[0]+','+tc[1]+');">'+
-          '<div class="deco"></div><div class="deco2"></div>'+
-          '<span class="bigword">'+esc((p.title||'帖').charAt(0))+'</span>'+
-          '<span class="fpost-av" data-npc="'+esc(p.auth)+'" style="background:linear-gradient(135deg,'+cdForumAvColor(p.auth)[0]+','+cdForumAvColor(p.auth)[1]+');">'+esc(cdForumAvChar(p.auth))+'</span>'+
-          '<span class="hp-tag">'+esc(tc[2])+'</span>'+
-          '<span class="hp-meta"><i class="fa-solid fa-bolt"></i>'+(p.hot||0)+'</span>'+
-          '<span class="hp-src"><i class="fa-solid fa-globe"></i>'+esc(p.world||'')+'</span>'+
-        '</div>'+
-        '<div class="hp-body">'+
-          '<div class="hp-title">'+esc(p.title||'(无标题)')+'</div>'+
-          '<div class="hp-text">'+esc(cdForumExcerpt(p.text,80))+'</div>'+
-          '<div class="hp-tE"><span class="p-auth" data-role="'+esc(p.auth)+'">'+esc(p.auth)+'<span class="brief" data-npc="'+esc(p.auth)+'">名片</span></span><span class="line"></span><span>'+esc(p.time||'')+'</span>'+(p.img?'<span title="带图帖" style="display:inline-flex;align-items:center;gap:3px;color:#4a8571;flex-shrink:0;"><i class="fa-regular fa-image" style="font-size:18px;"></i></span>':'')+'</div>'+
-        '</div>'+
-        '<div class="hp-act">'+
-          '<span class="a on"><i class="fa-solid fa-heart"></i>'+(p.hot||0)+'</span>'+
-          '<span class="a"><i class="fa-regular fa-comment"></i>'+rec+'</span>'+
-          (multiMode?'':'<span class="p-fav" data-fav="'+i+'" style="cursor:pointer;display:flex;align-items:center;gap:3px;'+(p.fav?'color:#e0a04a;':'')+'" title="收藏"><i class="fa-solid fa-bookmark"></i>'+(p.fav?'已收藏':'未收藏')+'</span>')+
-          '<span class="l">· '+esc(tc[2])+'类型</span>'+
-        '</div>';
+      cdPaperPost(d,p,i,multiMode,multiSel.has(p))
       f.appendChild(d);
     });
     f.querySelectorAll('.fpost-av').forEach(function(a){ a.addEventListener('click',function(e){ e.stopPropagation(); if(typeof openNPC==='function') openNPC(this.dataset.npc); }); });
@@ -22049,10 +22040,10 @@ function _cfMountV2(){
     filteredForumPosts().forEach(function(p){ multiSel.add(p); }); paintMulti(); renderFeed();
   });
   cdBindOnce(R.querySelector('#cfMultiCancel'), function(){ multiMode=false; multiSel=new Set(); paintMulti(); renderFeed(); });
-  cdBindOnce(R.querySelector('#cfMultiDel'), function(){
+  cdBindOnce(R.querySelector('#cfMultiDel'), async function(){
     if(!multiMode) return;
     var keys=Array.from(multiSel).map(p=>POSTS.indexOf(p)).filter(i=>i>=0); if(!keys.length){ try{ if(typeof toastr==='function') toastr.info('还没勾选任何帖子'); }catch(e){} return; }
-    if(!confirm('确定删除选中的 '+keys.length+' 条帖子？此操作不可撤销。')) return;
+    if(!await cdPaperConfirm('确定删除选中的 '+keys.length+' 条帖子？此操作不可撤销。')) return;
     // 倒序删除
     var idxs=keys.map(function(k){return parseInt(k,10);}).sort(function(a,b){return b-a;});
     idxs.forEach(function(ix){ if(ix>=0 && ix<POSTS.length) POSTS.splice(ix,1); });
@@ -22220,6 +22211,15 @@ function _cfMountV2(){
   // ===== 面板切换 =====
   var fl=R.querySelector('#fl');
   var _cfPanelStack=[];
+  cdPaperFeedTools(R,value=>{paperWorld=value;renderFeed()})
+  cdPaperForum(R,()=>{
+    if(_loveLayer)_loveLayer.paperClose?.()
+    if(_mangaLayer)_mangaCloseLayer()
+    R.querySelector('#cd-imglib-layer')?.remove()
+    _cfPanelStack.length=0
+    R.querySelectorAll('.panel.open').forEach(p=>p.classList.remove('open'))
+    if(fl)fl.style.display='flex'
+  });
   function showPanel(pn){ if(!pn) return; var anyOpen=false; R.querySelectorAll('.panel.open').forEach(function(x){ if(x!==pn){ _cfPanelStack.push(x); anyOpen=true; } else anyOpen=true; }); if(!anyOpen && !R.querySelector('.panel.open')) _cfPanelStack.push('feed'); R.querySelectorAll('.panel.open').forEach(function(x){ if(x!==pn) x.classList.remove('open'); }); if(fl) fl.style.display='none'; pn.classList.add('open'); }
   function hidePanel(pn){ pn.classList.remove('open'); var back=_cfPanelStack.pop(); if(back==='feed'||back==='fl'){ if(fl) fl.style.display='flex'; } else if(back){ back.classList.add('open'); if(fl) fl.style.display='none'; } }
   R.querySelectorAll('[data-close]').forEach(function(b){
@@ -22382,21 +22382,23 @@ function _cfMountV2(){
           });
           // 编辑
           blk.querySelectorAll('.mg-edit').forEach(function(b){
-            b.addEventListener('click',function(e){ e.stopPropagation();
+            b.addEventListener('click',async function(e){ e.stopPropagation();
               var k=b.getAttribute('data-k'), idx=parseInt(b.getAttribute('data-idx'),10);
               var arr=(k==='g')?r.grievances:r.affections; if(!arr||!arr[idx]) return;
-              var nt=prompt('修改这条记忆的事件：', arr[idx].t||''); if(nt===null)return;
-              arr[idx].t=String(nt).trim()||arr[idx].t;
-              var nm=prompt('情绪（可留空）：', arr[idx].mood||''); if(nm!==null) arr[idx].mood=String(nm).trim();
+              const pair=await cdPaperForm('修改记忆','',[['事件',arr[idx].t,true],['情绪（可留空）',arr[idx].mood]])
+              if(!pair||!b.isConnected)return
+              arr[idx].t=pair[0].trim()||arr[idx].t
+              arr[idx].mood=pair[1].trim()
               save();
             });
           });
           // 新增
           blk.querySelectorAll('.mg-add').forEach(function(b){
-            b.addEventListener('click',function(e){ e.stopPropagation();
+            b.addEventListener('click',async function(e){ e.stopPropagation();
               var k=b.getAttribute('data-k');
-              var nt=prompt(k==='g'?'新增积怨的事件：':'新增铭记的事件：'); if(nt===null||!String(nt).trim())return;
-              var nm=prompt('情绪（可留空）：'); 
+              const pair=await cdPaperForm(k==='g'?'新增积怨':'新增铭记','',[['事件','',true],['情绪（可留空）','']])
+              if(!pair||!pair[0].trim()||!b.isConnected)return
+              const [nt,nm]=pair
               if(k==='g'){ if(!r.grievances)r.grievances=[]; r.grievances.push({t:String(nt).trim(),mood:nm?String(nm).trim():''}); }
               else { if(!r.affections)r.affections=[]; r.affections.push({t:String(nt).trim(),mood:nm?String(nm).trim():''}); }
               save();
@@ -22406,11 +22408,11 @@ function _cfMountV2(){
           var _tt=blk.querySelector('.mg-apptags-toggle');
           if(_tt) _tt.addEventListener('click',function(){ var _b=blk.querySelector('.mg-apptags-body'); if(!_b) return; var _open=_b.style.display!=='none'; _b.style.display=_open?'none':'block'; var _ar=blk.querySelector('.mg-arrow'); if(_ar) _ar.style.transform=_open?'':'rotate(90deg)'; });
           blk.querySelectorAll('.mg-apptags-edit').forEach(function(eb){
-            eb.addEventListener('click',function(e){ e.stopPropagation();
+            eb.addEventListener('click',async function(e){ e.stopPropagation();
               var kk=eb.getAttribute('data-k'); if(!kk) return;
               if(!r.appTags || typeof r.appTags!=='object') r.appTags={};
               var cur=r.appTags[kk]||'';
-              var nt=prompt('编辑「'+(_cfAPPTAGS_LABEL[kk]||kk)+'」的英文生图TAG（逗号分隔）：', cur); if(nt===null) return;
+              var nt=await cdPaperAsk('编辑「'+(_cfAPPTAGS_LABEL[kk]||kk)+'」的英文生图TAG（逗号分隔）：', cur); if(nt===null) return;
               r.appTags[kk]=String(nt).trim();
               _cfRosterCache=ROSTER; cdForumPersist(); fillManagePanel();
               try{ if(typeof toastr==='function') toastr.success('已更新 '+(_cfAPPTAGS_LABEL[kk]||kk)+' TAG'); }catch(e2){}
@@ -22466,8 +22468,8 @@ function _cfMountV2(){
           d.innerHTML=html;
           wl.appendChild(d);
           var te=d.querySelector('.arc-title-edit');
-          if(te) te.addEventListener('click',function(){
-            var cur=prompt('修改世界标题：', _arcTitle);
+          if(te) te.addEventListener('click',async function(){
+            var cur=await cdPaperAsk('修改世界标题：', _arcTitle);
             if(cur===null) return;
             cur=String(cur).trim(); if(!cur){ toastr.info('标题不能为空'); return; }
             w.name=cur;
@@ -22535,16 +22537,16 @@ function _cfMountV2(){
   });
   cdBindOnce(R.querySelector('#mgMultiAllR'), function(){ ROSTER.forEach(function(x){ var n=x.n||x.name; if(n) mgSelR[n]=true; }); fillMgMulti(); });
   cdBindOnce(R.querySelector('#mgMultiAllW'), function(){ WORLDS.forEach(function(w,i){ mgSelW[i]=true; }); fillMgMulti(); });
-  cdBindOnce(R.querySelector('#mgMultiDelR'), function(){
+  cdBindOnce(R.querySelector('#mgMultiDelR'), async function(){
     if(!mgMultiMode) return;
-    var names=Object.keys(mgSelR); if(!names.length||!confirm('确定删除选中角色（'+names.length+' 个）？')) return;
+    var names=Object.keys(mgSelR); if(!names.length||!await cdPaperConfirm('确定删除选中角色（'+names.length+' 个）？')) return;
     ROSTER=ROSTER.filter(function(x){ return !mgSelR[(x.n||x.name)]; });
     _cfRosterCache=ROSTER; cdForumPersist(); mgSelR={}; fillMgMulti();
     try{ if(typeof toastr==='function') toastr.success('已删除角色'); }catch(e){}
   });
-  cdBindOnce(R.querySelector('#mgMultiDelW'), function(){
+  cdBindOnce(R.querySelector('#mgMultiDelW'), async function(){
     if(!mgMultiMode) return;
-    var idxs=Object.keys(mgSelW).map(Number); if(!idxs.length||!confirm('确定删除选中世界（'+idxs.length+' 个）？')) return;
+    var idxs=Object.keys(mgSelW).map(Number); if(!idxs.length||!await cdPaperConfirm('确定删除选中世界（'+idxs.length+' 个）？')) return;
     idxs.sort(function(a,b){ return b-a; });
     idxs.forEach(function(ix){ if(ix>=0 && ix<WORLDS.length) WORLDS.splice(ix,1); });
     _cfWorldsCache=WORLDS; cdForumPersist(); mgSelW={}; fillMgMulti();
@@ -22654,7 +22656,7 @@ function _cfMountV2(){
       var tt=res.querySelector('.homeTagToggle');
       if(tt) tt.addEventListener('click',function(){ var b=res.querySelector('.homeTagBody'); if(!b) return; var op=b.style.display!=='none'; b.style.display=op?'none':'block'; });
       res.querySelectorAll('.homeTagEdit').forEach(function(eb){
-        eb.addEventListener('click',function(){ var kk=eb.getAttribute('data-k'); if(!kk) return; var c2=cdForumCfg(); if(!c2.homeAppTags||typeof c2.homeAppTags!=='object') c2.homeAppTags={}; var cur=c2.homeAppTags[kk]||''; var nt=prompt('编辑「'+(_cfAPPTAGS_LABEL[kk]||kk)+'」的英文TAG：',cur); if(nt===null) return; c2.homeAppTags[kk]=String(nt).trim(); _cfCfgCache=c2; cdForumPersist(); _cfRenderHomeApp(); });
+        eb.addEventListener('click',async function(){ var kk=eb.getAttribute('data-k'); if(!kk) return; var c2=cdForumCfg(); if(!c2.homeAppTags||typeof c2.homeAppTags!=='object') c2.homeAppTags={}; var cur=c2.homeAppTags[kk]||''; var nt=await cdPaperAsk('编辑「'+(_cfAPPTAGS_LABEL[kk]||kk)+'」的英文TAG：',cur); if(nt===null) return; c2.homeAppTags[kk]=String(nt).trim(); _cfCfgCache=c2; cdForumPersist(); _cfRenderHomeApp(); });
       });
     }catch(e){ cdWarn('[home] 渲染我的外貌TAG失败', e); }
   }
@@ -23200,12 +23202,12 @@ cdBindOnce(R.querySelector('#cfImgStyle'),function(){
   });
   /* [C] 风格自定义：新增(＋) / 删除(✕) / 导入 */
   function _cfImgApplyStyleSel(g){ try{ var st=R.querySelector('#cfImgStyle'); if(st){ _cfRebuildStyleSelect(g, st); st.value=g.style||'fanart'; } }catch(_e){} try{ var sy=R.querySelector('#cfImgSys'); if(sy) sy.value=_cfImgPromptGet(g, g.style||'fanart'); }catch(_e){} var dl=R.querySelector('#cfImgStyleDel'); if(dl) dl.style.display=(String(g.style||'').indexOf('cust_')===0)?'':'none'; }
-  cdBindOnce(R.querySelector('#cfImgStyleAdd'),function(){
+  cdBindOnce(R.querySelector('#cfImgStyleAdd'),async function(){
     try{
       var g=cdForumImgCfg();
-      var _name=String(prompt('自定义风格名称（例如：水墨意境）','')||'').trim();
-      if(!_name){ try{ if(typeof toastr==='function') toastr.error('未输入名称，已取消'); }catch(_e){} return; }
-      var _prm=String(prompt('该风格的提示词（英文/中文均可）','')||'').trim();
+      const pair=await cdPaperForm('自定义绘图风格','',[['风格名称',''],['提示词（英文或中文）','',true]])
+      if(!pair||!pair[0].trim())return
+      var _name=pair[0].trim(),_prm=pair[1].trim()
       var _id='cust_'+Date.now()+'_'+Math.floor(Math.random()*9999);
       _cfImgCustList(g).push({ id:_id, name:_name, prompt:_prm });
       g.style=_id;
@@ -23214,13 +23216,13 @@ cdBindOnce(R.querySelector('#cfImgStyle'),function(){
       try{ if(typeof toastr==='function') toastr.success('已新增风格「'+_name+'」'); }catch(_e){}
     }catch(_e){ try{ if(typeof toastr==='function') toastr.error('新增风格失败'); }catch(_e2){} }
   });
-  cdBindOnce(R.querySelector('#cfImgStyleDel'),function(){
+  cdBindOnce(R.querySelector('#cfImgStyleDel'),async function(){
     try{
       var g=cdForumImgCfg();
       var _cur=g.style||'';
       if(String(_cur).indexOf('cust_')!==0){ try{ if(typeof toastr==='function') toastr.info('当前是内置风格，无需删除'); }catch(_e){} return; }
       var _nm=_cfImgStyleName(g,_cur);
-      if(!confirm('删除自定义风格「'+_nm+'」？此操作不可撤销。')) return;
+      if(!await cdPaperConfirm('删除自定义风格「'+_nm+'」？此操作不可撤销。')) return;
       var cs=_cfImgCustList(g); g.customStyles=cs.filter(function(x){ return !(x && x.id===_cur); });
       g.style='bihua';
       cdForumPersist();
@@ -23228,9 +23230,9 @@ cdBindOnce(R.querySelector('#cfImgStyle'),function(){
       try{ if(typeof toastr==='function') toastr.success('已删除风格「'+_nm+'」'); }catch(_e){}
     }catch(_e){ try{ if(typeof toastr==='function') toastr.error('删除风格失败'); }catch(_e2){} }
   });
-  cdBindOnce(R.querySelector('#cfImgStyleImport'),function(){
+  cdBindOnce(R.querySelector('#cfImgStyleImport'),async function(){
     try{
-      var _raw=String(prompt('粘贴要导入的风格 JSON，格式：[{"name":"风格名","prompt":"提示词"},...] 或 {"name":"风格名","prompt":"提示词"}','')||'').trim();
+      var _raw=String(await cdPaperAsk('粘贴要导入的风格 JSON，格式：[{"name":"风格名","prompt":"提示词"},...] 或 {"name":"风格名","prompt":"提示词"}','')||'').trim();
       if(!_raw){ return; }
       var _parsed=null;
       try{ _parsed=JSON.parse(_raw); }catch(_e){ try{ if(typeof toastr==='function') toastr.error('JSON 解析失败，请检查格式'); }catch(_e2){} return; }
@@ -23285,8 +23287,8 @@ cdBindOnce(R.querySelector('#cfImgStyle'),function(){
     });
   });
   cdBindOnce(R.querySelector('#cfImgOpenLib'),function(){ try{ if(typeof openImgLibLayer==='function'){ openImgLibLayer(); } else { openImgLib(); } }catch(_e){ } });
-  cdBindOnce(R.querySelector('#cfImgClearLib'),function(){
-    if(!confirm('确定清空整个图库（所有已生成的图片）？此操作不可撤销。')) return;
+  cdBindOnce(R.querySelector('#cfImgClearLib'),async function(){
+    if(!await cdPaperConfirm('确定清空整个图库（所有已生成的图片）？此操作不可撤销。')) return;
     cdForumImgClear().then(function(){ try{ if(typeof toastr==='function') toastr.success('图库已清空'); }catch(e){} });
   });
   cdBindOnce(R.querySelector('#cfImgCacheClean'),function(){
@@ -23300,8 +23302,8 @@ cdBindOnce(R.querySelector('#cfImgStyle'),function(){
       cdForumImgCleanup().then(function(nn){ if(typeof toastr==='function') toastr.info(nn?('已清理 '+nn+' 张过期图片（超过 '+g.cacheDays+' 天）'):('图库很干净，没有超过 '+g.cacheDays+' 天的过期图')); });
     } else if(typeof toastr==='function'){ toastr.info('清理功能未加载'); }
   });
-  cdBindOnce(R.querySelector('#cfClearBtn'), function(){
-    if(!confirm('确定一键清空论坛全部数据（世界/帖子/角色/称号）？此操作不可撤销，确定清空？')) return;
+  cdBindOnce(R.querySelector('#cfClearBtn'), async function(){
+    if(!await cdPaperConfirm('确定一键清空论坛全部数据（世界/帖子/角色/称号）？此操作不可撤销，确定清空？')) return;
     _cfWorldsCache=[]; _cfPostsCache=[]; _cfRosterCache=[]; _cfTitleCache='穿越局的打工人';
     cdForumPersist();
     try{ localStorage.removeItem('cd-forum-data'); }catch(e){}
@@ -23482,7 +23484,7 @@ cdBindOnce(R.querySelector('#cfImgStyle'),function(){
     //       ② 层级与面板(#cd-modal-root, isolation:isolate, z-index:2000001)平级、用更高 z-index(2147483647)压顶，
     //          不会被帖子详情等面板内容盖住。
     var _mount = document.documentElement;
-    var _box=document.createElement('div');
+    var _box=document.createElement('div');_box.className='paperPostEditor';
     _box.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;z-index:2147483647;background:rgba(20,24,28,.45);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;';
     var _card=document.createElement('div');
     _card.style.cssText='width:min(330px,92vw);background:#fff;border:1px solid #dde5e2;border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.30);padding:15px;display:flex;flex-direction:column;gap:9px;box-sizing:border-box;color:#2a3a33;';
@@ -24118,8 +24120,10 @@ cdBindOnce(R.querySelector('#cfImgStyle'),function(){
         if(!_mount) _mount = document.getElementById('cd-modal-root');
         if(!_mount) _mount = document.body||document.documentElement;
         if(_mount && _mount.nodeName.toLowerCase()!=='body'){ l.style.position='absolute'; }
-        _mount.appendChild(l);
-        _loveLayer=l;
+        l.classList.add('paperForumLayer');l.dataset.layer='love'
+    backBtn.addEventListener('click',()=>document.querySelector('.paperForumTabs')?.select(0))
+    ;(_mount.querySelector('#cdForumRoot')||_mount).appendChild(l);
+        _loveLayer=l;l.paperClose=_loveCloseLayer;
         try{ if(typeof cdAddLog==='function') cdAddLog('info','[缘遇] 全屏层已创建 contentLen='+_content.length); }catch(_lg){}
       }catch(_le){
         try{ if(typeof cdAddLog==='function') cdAddLog('error','[缘遇] 全屏层异常: '+(_le&&_le.message||_le)); }catch(_e2){}
@@ -24642,7 +24646,9 @@ function _mangaRenderInit(){
       if(!_mount) _mount=document.getElementById('cd-modal-root');
       if(!_mount) _mount=document.body||document.documentElement;
       if(_mount && _mount.nodeName.toLowerCase()!=='body'){ l.style.position='absolute'; }
-      _mount.appendChild(l);
+      l.classList.add('paperForumLayer');l.dataset.layer='manga'
+    backBtn.addEventListener('click',()=>document.querySelector('.paperForumTabs')?.select(0))
+    ;(_mount.querySelector('#cdForumRoot')||_mount).appendChild(l);
       _mangaLayer=l; _mangaLayerBody=body;
       _mangaRenderInit();
     }catch(_le){
@@ -25975,7 +25981,7 @@ function openImgLibLayer(){
     var clearBtn=document.createElement('span');
     clearBtn.style.cssText='flex-shrink:0;font-size:9px;color:#c84632;border:1px solid #e6c0b8;border-radius:6px;padding:3px 8px;cursor:pointer;';
     clearBtn.textContent='清空';
-    clearBtn.onclick=function(){ if(!confirm('确定清空整个图库？此操作不可撤销！')) return; cdForumImgClear().then(function(){ try{ if(typeof locateImgLibBody==='function') locateImgLibBody(); else if(l.querySelector('#cd-imglib-body')){ var _b=l.querySelector('#cd-imglib-body'); _b.innerHTML='<div style="text-align:center;padding:30px;color:#9aa5a0;font-size:11px;">图库已清空。</div>'; } }catch(_e){} }); };
+    clearBtn.onclick=async function(){ if(!await cdPaperConfirm('确定清空整个图库？此操作不可撤销！')) return; cdForumImgClear().then(function(){ try{ if(typeof locateImgLibBody==='function') locateImgLibBody(); else if(l.querySelector('#cd-imglib-body')){ var _b=l.querySelector('#cd-imglib-body'); _b.innerHTML='<div style="text-align:center;padding:30px;color:#9aa5a0;font-size:11px;">图库已清空。</div>'; } }catch(_e){} }); };
     bar.appendChild(backBtn); bar.appendChild(title); bar.appendChild(clearBtn);
     var body=document.createElement('div');
     body.id='cd-imglib-body';
@@ -25985,7 +25991,9 @@ function openImgLibLayer(){
     var _mount=document.getElementById('cd-forum-overlay');
     if(!_mount) _mount=document.getElementById('cd-modal-root');
     if(!_mount) _mount=document.body||document.documentElement;
-    _mount.appendChild(l);
+    l.classList.add('paperForumLayer');l.dataset.layer='gallery'
+    backBtn.addEventListener('click',()=>document.querySelector('.paperForumTabs')?.select(0))
+    ;(_mount.querySelector('#cdForumRoot')||_mount).appendChild(l);
     // 读取图库列表并渲染（复用原逻辑：按 postKey 分组、纯文字列表、点行看图/存/删）
     function _t6(p){ return Promise.race([p, new Promise(function(_r){ setTimeout(function(){ _r(null); },6000); })]); }
     _t6(cdForumImgList()).then(async function(list){
@@ -26261,7 +26269,7 @@ function clearImgLibAll(){
     bindOnceEl('cfImgViewClose', closeImgView);
     bindOnceEl('cfImgViewSave', function(){ var m=document.getElementById('cfImgViewMask'); saveImgToGallery(m?m.__curKey:''); });
     bindOnceEl('cfImgViewDel', function(){ var m=document.getElementById('cfImgViewMask'); var k=m?m.__curKey:''; closeImgView(); if(k) delImgLib(k); });
-    bindOnceEl('imgLibClearAll', function(){ if(!confirm('确定清空整个图库（所有已生成的图片）？此操作不可撤销。')) return; clearImgLibAll(); });
+    bindOnceEl('imgLibClearAll', async function(){ if(!await cdPaperConfirm('确定清空整个图库（所有已生成的图片）？此操作不可撤销。')) return; clearImgLibAll(); });
   }
   /* ===== 诊断探针：探测本客户端可用的扩展/更新/下载能力，输出到 console 并留存 localStorage ===== */
   function cdProbeExtUpdater(){
@@ -27242,6 +27250,7 @@ async function cdRenderSave() {
       await cdSaveSetLib(old,now);await cdRenderSave()
     })
     cd31Button(document.querySelector('#cd-content .cd-sv-footbar'),'撤销最近删除',async()=>{if(!confirm('恢复最近一次删除的存档？不会覆盖已有记录。'))return;await cd31RestoreDeletedSave();await cdRenderSave();});
+    cdPaperSlots(groups);
     cd31SaveSetAccessible();
     // ★ FIX12：样式已移入 style.css（跟随四主题令牌），不再内联硬编码灰蓝玻璃色
   } catch (e) {
@@ -28121,12 +28130,12 @@ if (typeof window !== 'undefined') {
       var gkey = item.getAttribute('data-gkey') || '';
       if (kind === 'group') {
         if (!gkey) return;
-        if (typeof confirm === 'function' && !confirm('删除「' + (name || '该群') + '」这个会话？将清空此群的全部聊天记录。')) return;
+        if (typeof confirm === 'function' && !await cdPaperConfirm('删除「' + (name || '该群') + '」这个会话？将清空此群的全部聊天记录。')) return;
         if(!await _cdpIDBDel('group_' + gkey))throw Error('删除失败，原会话未确认清除');
         if (_cdpLoadedDb) delete _cdpLoadedDb.groups[gkey];
       } else {
         if (!name) return;
-        if (typeof confirm === 'function' && !confirm('删除与「' + name + '」的会话？将清空此角色的全部聊天记录。')) return;
+        if (typeof confirm === 'function' && !await cdPaperConfirm('删除与「' + name + '」的会话？将清空此角色的全部聊天记录。')) return;
         if(!await _cdpIDBDel('single_' + name))throw Error('删除失败，原会话未确认清除');
         if (_cdpLoadedDb) delete _cdpLoadedDb.singles[name];
       }
@@ -28843,8 +28852,8 @@ function _cgOpenMembers() {
     var isMgr = _cgCanManageGroup();
     var isOwner = _cgIsOwnerOfGroup();
     var html = '';
-    // 上部：群成员列表
-    html += '<div style="font-size:11px;color:#8b95a1;font-weight:700;letter-spacing:.05em;margin-bottom:6px;display:flex;align-items:center;gap:6px"><i class="fa-solid fa-users" style="color:#5b7fa6"></i> 群成员 · ' + (_groupCur || []).length + '人</div>';
+    html += '<section class="card paperNotice"><b>群公告</b><p>' + _phEscape(st.notice || '暂无群公告') + '</p></section>';
+    html += '<div class="group-label">群成员心声（' + (_groupCur || []).length + '）</div>';
     html += '<div class="cg-members" style="max-height:34vh;overflow:auto">';
     html += _cgMemberRow('我', (st.owner === '我' ? 'owner' : 'member'), null, true, myCount);
     if (st.owner && st.owner !== '我') html += _cgMemberRow(st.owner, 'owner', find(st.owner), null, counts[st.owner] || 0);
@@ -28854,10 +28863,7 @@ function _cgOpenMembers() {
     var normals = (st.members || _groupCur || []).filter(function (m) { return shown.indexOf(m) < 0 && (st.kicked || []).indexOf(m) < 0; });
     normals.forEach(function (m) { html += _cgMemberRow(m, 'member', find(m), null, counts[m] || 0); });
     html += '</div>';
-    // 分隔
-    html += '<div style="border-top:1px dashed #d7dde4;margin:10px 0"></div>';
-    // 下部：群功能（按权限）
-    html += '<div style="font-size:11px;color:#8b95a1;font-weight:700;letter-spacing:.05em;margin-bottom:6px;display:flex;align-items:center;gap:6px"><i class="fa-solid fa-sliders" style="color:#5b7fa6"></i> 群功能</div>';
+    html += '<details class="paperGroupTools"><summary>更多群功能</summary>';
     html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">';
     // 常用在上、危险/少用放下
     html += '<button class="cg-start" style="margin-top:0;padding:9px;font-size:12px;background:linear-gradient(135deg,#7d9dc4,#5b7fa6)" onclick="_cgNoticeView()">' + labi('bullhorn') + ' 群公告</button>';
@@ -28873,7 +28879,8 @@ function _cgOpenMembers() {
     html += '<button class="cg-start" style="margin-top:0;padding:9px;font-size:12px;background:linear-gradient(135deg,#c76f6a,#a34a45)" onclick="_cgLeaveGroup()">' + labi('door-open') + ' 退出群聊</button>';
     html += '</div>';
     function labi(ic) { return '<i class="fa-solid fa-' + ic + '"></i>'; }
-    openPhoneModal('群 · ' + gname, html);
+    openPhoneModal('群管理 · ' + gname, html + '</details>');
+    document.getElementById('cdpOverlay')?.classList.add('paperGroupDrawer');
   }
   /* 群公告查看（普通成员也能看） */
   function _cgNoticeView() {
@@ -28969,13 +28976,13 @@ function _cgOpenMembers() {
     var cntTxt = (typeof cnt === 'number' && !isNaN(cnt)) ? ' · 发言 ' + cnt + ' 次' : '';
     // 「我」是群主或管理员时，对其它非群主成员/自己之外显示操作按钮
     var canOp = _cgCanManageGroup() && !isMe && role !== 'owner' && role !== 'kicked' && (_groupState.kicked || []).indexOf(name) < 0;
-    var moreBtn = canOp ? '<i class="fa-solid fa-ellipsis-vertical cg-mem-more" onclick="_cgMemberMenu(\'' + _phEscape(name) + '\')"></i>' : '';
-    // 心声入口已按主人要求移除（心声只属于单聊）
+    var moreBtn = canOp ? '<button class="btn sm" data-group-member="' + _phEscape(name) + '" onclick="_cgMemberMenu(this.dataset.groupMember)">管理</button>' : '';
     var heartBtn = '';
+    var thought = r && !isMe ? _cgHeartText(r,true) : '';
     return '<div class="cg-member-row">'
       + '<div class="cg-member-av" style="background:' + grad + '">' + _phEscape(av) + '</div>'
       + '<div class="cg-member-info"><div class="cg-member-name">' + _phEscape(name) + badge + stxt + '</div>'
-      + '<div class="cg-member-title">' + (title ? '称号：' + _phEscape(title) : '（无称号）') + aff + stTxt + cntTxt + '</div></div>'
+      + '<div class="cg-member-title">' + (title ? '称号：' + _phEscape(title) : '（无称号）') + _phEscape(aff + stTxt + cntTxt) + '</div>' + (thought ? '<p class="paperThought">' + _phEscape(thought) + '</p>' : '') + '</div>'
       + heartBtn
       + moreBtn
       + '</div>';
@@ -29390,10 +29397,9 @@ function _cgOpenMembers() {
     '三步走完就能用了，其它设置一律不用动。',
     '',
     '【界面结构（找东西先看这个）】',
-    '主界面（首页）是六格卡片：总结开关 / 日记 / 内容管理 / 剧情档案 / 状态 / 存档。',
+    '主界面（首页）是五格卡片：总结开关 / 日记 / 剧情档案 / 状态 / 存档。',
     '- 日记：所有角色的日记列表，长文阅读。',
     '- 剧情档案：主线时间线 + 当前状态。',
-    '- 内容管理：批量编辑、删除日记和档案条目（不是楼层）。',
     '- 存档：手动存一份快照，怕数据丢就在这里存。',
     '- 悬浮球：浮在聊天上的小圆球，点开是快捷菜单（立即总结等）。',
     '顶部「…」=「全部功能」，里面有：日志、帮助、更新日志、数据管理、注入预览、时间线、手机、论坛。',
@@ -29447,7 +29453,7 @@ function _cgOpenMembers() {
     '设置页：update=检查更新 basic=基本·总控 quota=额度与提示词 runtime=运行参数 generate=生成内容',
     'injsetting=注入AI上下文 api=高级·API来源 arcstyle=高级·剧情档案记录风格 filter=高级·内容过滤',
     'aifilter=高级·AI返回过滤 compress=高级·自动压缩 sumsrc=高级·自动总结数据源 hidefloor=高级·自动隐藏楼层',
-    '功能页：home=主界面 diary=角色日记 archive=剧情档案 log=日志 studio=内容管理 timeline=时间线',
+    '功能页：home=主界面 diary=角色日记 archive=剧情档案 log=日志 timeline=时间线',
     'savepage=存档 injpage=注入预览 phonepage=手机 helppage=帮助 manage=数据管理',
     '',
     '【工具调用】需要看真实数据时输出一行：[MEM_ACTION:{"action":"...","target":"...","params":{...}}]',
@@ -30993,11 +30999,11 @@ function _cgOpenMembers() {
   function _cgGroupInnerHtml(r) { return ''; }
   /* ---------- 心声 + 好感弹窗（单聊/群聊共用） ---------- */
   /* 取角色"心声"：优先取最近内心独白，否则按好感档位生成 */
-  function _cgHeartText(r) {
+  function _cgHeartText(r, groupOnly) {
     if (!r) return '';
     // 从单聊历史里找最近一条内心独白（inner）
     try {
-      var hist = _st.history && _st.history[r.name];
+      var hist = !groupOnly && _st.history && _st.history[r.name];
       if (Array.isArray(hist)) {
         for (var i = hist.length - 1; i >= 0; i--) {
           if (hist[i] && hist[i].inner) return hist[i].inner;
@@ -31610,11 +31616,16 @@ async function cd31Floors(host){
     const p=plan('only')
     buttons.children[0].textContent='恢复最近 '+num.value+' 层'
     buttons.children[1].textContent='只保留最近 '+num.value+' 层'
-    heading.textContent='聊天上下文 · '+p.rows.filter(r=>!r.hidden).length+' / '+p.rows.length+' 层可见'
+    heading.textContent='聊天楼层可见性 · '+p.rows.filter(r=>!r.hidden).length+' / '+p.rows.length+' 层可见'
     info.textContent='只保留将恢复 '+p.changes.filter(r=>!r.hide).length+' 层、隐藏 '+p.changes.filter(r=>r.hide).length+' 层。仅本次聊天。'
   }
   function render(){
     preview();entries.replaceChildren();strip.replaceChildren()
+    if(compact){
+      const rows=plan('recent').rows,vis=rows.filter(r=>!r.hidden).length
+      legend.textContent='● 可见 '+vis+'　 ● 未记录 '+rows.filter(r=>!r.recorded).length+'　 隐藏 '+(rows.length-vis)+'　 已记录 '+rows.filter(r=>r.recorded).length
+      buttons.lastElementChild.hidden=cd31Undo?.identity!==identity
+    }
     for(const r of plan('recent').rows.slice(-100)){
       const chip=cd31Button(strip,'',()=>apply('one',[{...r,hide:!r.hidden}]))
       chip.title='#'+r.i+' '+(r.hidden?'恢复':'隐藏');chip.setAttribute('aria-label',chip.title)
@@ -31662,10 +31673,36 @@ async function cd31Floors(host){
       cd31Busy=false;render()
     }
   }
+  box.classList.add('paperFloor','card')
+  heading.className='card-title'
+  const hd=cd31Node(box,'div');hd.className='card-hd'
+  hd.append(heading)
+  cd31Button(hd,'逐层明细',()=>cdPaperFloorDrawer(list)).className='btn sm'
+  const legend=strip.nextElementSibling
+  box.prepend(hd,strip,legend,bar,label,info,buttons)
   list.ontoggle=render
   num.oninput=protect.onchange=preview
   for(const [key,name] of Object.entries({recent:'恢复最近 N 层',only:'只保留最近 N 层',all:'全部恢复',undo:'撤销',show:'恢复勾选',hide:'隐藏勾选'}))
     cd31Button(buttons,name,()=>apply(key))
+  buttons.children[1].className='btn pri'
+  const compact=host.classList.contains('paperQuick')
+  if(compact){
+    const controls=cd31Node(box,'div');controls.className='floor-ctrl'
+    const wrap=cd31Node(controls,'div');wrap.className='num-wrap'
+    wrap.append('最近',num,'层')
+    box.insertBefore(controls,list)
+    const extra=cd31Node(list,'div')
+    extra.append(bar,label,info)
+    list.insertBefore(extra,entries)
+    controls.append(buttons);buttons.style.display='contents';num.style.width='46px'
+    buttons.children[0].className='btn sm sage'
+    const advanced=cd31Node(extra,'div')
+    advanced.append(buttons.children[2],buttons.children[4],buttons.children[5])
+    summary.textContent='批量、保护与更多选项'
+    const desc=cd31Node(hd,'p','点击色块可单独切换。「只保留最近 N 层」会恢复最近 N 层并隐藏更早非保护消息。')
+    desc.className='card-sub'
+    const title=cd31Node(hd,'div');title.append(heading,desc);hd.prepend(title)
+  }
   render()
 }
 async function cd31Editor(host,tab,title){
@@ -31777,7 +31814,7 @@ function cd31Nav(){
     if(mode==='home'||mode==='floors')cd31Node(nav,'small',mode==='home'?'主要':'整理与互动')
     const b=cd31Button(nav,name,()=>{
       if(mode==='settings')return document.getElementById('cd-btn-settings').click()
-      if(mode==='more')return cdMoreOpen()
+
       return cdSwitchView(mode)
     })
     b.dataset.mode=mode
@@ -31854,6 +31891,14 @@ function cd31SectionNav(host, groups, options={}) {
 function cd31SettingsNav(){
  const p=document.getElementById('cd-settings-panel');if(!p)return;
  let cards=[...p.querySelectorAll('.cds-card.cds-sec[data-cds]')];
+ const advanced=cards.find(c=>c.dataset.cds==='advanced')
+ if(advanced&&cards[0]!==advanced){
+  cards[0].before(advanced)
+  cards=[advanced,...cards.filter(c=>c!==advanced)]
+  const api=advanced.querySelector('[data-cds="api"] details')
+  if(api)api.open=true
+  cards.forEach((card,i)=>{const num=card.querySelector('.cds-no');if(num)num.textContent=String(i+1)})
+ }
  const groups=cards.map(c=>({key:c.dataset.cds,label:c.querySelector('.cds-gtitle')?.textContent.trim()||c.dataset.cds,target:c}));
  const nav=cd31SectionNav(p,groups,{title:'八组设置',label:'设置导航',filter:true,search:true,before:cards[0]});
  if(nav&&!nav._cd31Reset){nav._cd31Reset=true;nav.querySelector('.cd31sectionall')?.addEventListener('click',()=>nav._cd31Select('all'));}
@@ -31861,9 +31906,22 @@ function cd31SettingsNav(){
 function cd31RevealSetting(key){const nav=document.querySelector('#cd-settings-panel > .cd31sections');nav?._cd31Select?.(key||'all');}
 function cd31PhoneNav(){
  const host=document.querySelector('#cd-content .cdp-wall-content'); if(!host)return;
- const specs=[['chat','会话','#cdpChatSec'],['role','角色档案','#cdpCharSec'],['psy','心理大师','#cdpPsyRow']];
- cd31SectionNav(host,specs.map(([key,label,sel])=>({key,label,target:host.querySelector(sel)})),{title:'手机 · 会话与联系人'});
- const chat=host.querySelector('#cdpChatSec');if(!chat){const empty=document.createElement('p');empty.className='cd31softnote';empty.textContent='尚无会话。可从角色档案开始私聊，或使用右下角创建群聊。';host.querySelector('.cd31sections')?.after(empty);}
+ const tabs=cd31Node(host,'nav');tabs.className='paperTabs seg-bar';host.prepend(tabs)
+ const assistant=host.closest('.cdp-wrap').querySelector('.cdp-assist-row')
+ if(assistant)tabs.after(assistant)
+ const chats=host.querySelector('#cdpChatSec')||cd31Node(host,'p','尚无会话。可在联系人页选择角色发起私聊。')
+ const sections=[chats,host.querySelector('#cdpCharSec'),host.querySelector('#cdpPsyRow')]
+ tabs.after(...sections.filter(Boolean))
+ if(assistant)tabs.after(assistant)
+ function select(i){
+  sections.forEach((el,n)=>el?.classList.toggle('paperHidden',i!==n))
+  assistant?.classList.toggle('paperHidden',i!==0)
+  Array.from(tabs.children).forEach((el,n)=>el.classList.toggle('active',i===n))
+ }
+ ;['消息','联系人','心理大师','设置'].forEach((label,i)=>{
+  cd31Button(tabs,label,()=>i===3?cdPhoneSettings():select(i)).className='seg-btn'
+ })
+ select(0)
 }
 function cd31BindHistoryButton(head,load){
  if(!head)return;
@@ -31871,16 +31929,12 @@ function cd31BindHistoryButton(head,load){
  head.style.cursor='pointer';head.style.pointerEvents='auto';
  head.onclick=(ev)=>{ev.preventDefault();load();};head.onkeydown=(ev)=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();load();}};
 }
-function cd31VectorNav(){
- const host=document.querySelector('#cd-content .cd-egg');if(!host)return;
- const cards=[...host.querySelectorAll('.cd-egg-section')];const names=['剧情档案模式','角色日记模式','检索参数','重排参数','嵌入接口','保存与维护','检索测试'];
- const groups=cards.map((target,i)=>({key:'v'+i,label:target.querySelector('.cd-set-row > label,.cd-set-row > b,h4,h3')?.textContent.trim()||names[i]||('选项 '+(i+1)),target}));
- cd31SectionNav(host,groups,{title:'向量库设置',before:cards[0]});
-}
+function cd31VectorNav(...counts){cdPaperVector(...counts)}
 function cd31RitualNav(){
  const host=document.getElementById('cd-content');if(!host)return;
  const mods=[...host.querySelectorAll('.cd-rit-mod')];if(!mods.length)return;
  const nav=cd31SectionNav(host,mods.map((target,i)=>({key:'r'+i,label:target.querySelector('.cd-rit-name,.cd-rit-title,.cd-rit-hd b')?.textContent.trim()||('符契 '+(i+1)),target})),{title:'仪式模块'});
+
  if(nav){const small=cd31Node(nav,'small',mods.length+' 个模块 · 点击定位，原版开关和注入档位不变');small.className='cd31sectionresult';}
 }
 function cd31SavePreview(rec,charName){
@@ -31916,5 +31970,639 @@ function cd31SaveSetAccessible(){
    }catch(err){toastr.error(err.message||String(err));}
   });
  }
+}
+
+// Source: src/v31/paper.js
+const cdPaperIcons = {
+  home: '<svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+  book: '<svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+  doc: '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
+  layers: '<svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>',
+  phone: '<svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>',
+  globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+  spark: '<svg viewBox="0 0 24 24"><path d="M12 2l2.4 7.4L22 12l-7.6 2.6L12 22l-2.4-7.4L2 12l7.6-2.6z"/></svg>',
+  power: '<svg viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>',
+  save: '<svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  upload: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>',
+  download: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  sliders: '<svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
+  gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  map: '<svg viewBox="0 0 24 24"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>',
+  table: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="10" y1="3" x2="10" y2="21"/></svg>',
+  db: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  star: '<svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+  chev: '<svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>',
+  send: '<svg viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+  grid: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>'
+};
+const cdPaperPages={
+ home:['首页','home'],browse:['角色日记','book'],archive:['剧情档案','doc'],graph:['状态与关系','map'],save:['游戏存档盘','save'],
+ floors:['楼层与压缩','layers'],phone:['手机与大师','phone'],settings:['设置','gear'],more:['更多功能','grid'],
+ forum:['跨世界论坛','globe','帖子 · NPC · 缘遇 · 漫境'],table:['情报表','table','表格编辑 · 字段 · 快照'],
+ vector:['向量记忆库','db','检索测试 · 相似度'],inject:['仪式与提示词','sliders','符契 · 提示词编辑'],
+ egg:['小剧场彩蛋','star','成就 · 塔罗 · 年度报告'],system:['数据与日志','info','备份 · 迁移 · 诊断 · 帮助'],
+ sitemap:['页面地图','grid','查看全部页面'],manage:['数据管理','db'],timeline:['时间线','clock'],prompt:['提示词编辑','edit'],
+ theatre:['小剧场','star'],log:['运行日志','clock'],export:['导出数据','download'],clear:['清理数据','trash'],help:['帮助','info'],changelog:['更新记录','doc'],tools:['全部工具','grid']
+}
+function cdPaperGo(k){
+ if(k==='settings')return document.getElementById('cd-btn-settings').click()
+ if(k==='forum')return cdForumOpen()
+ if(k==='tools')return cdMoreOpen()
+ return cdSwitchView(k)
+}
+function cdPaperActive(mode){
+ const root=document.getElementById('cd-modal-root')
+ if(!root)return
+ const forum=root.querySelector('#cd-forum-overlay')
+ if(forum?.style.display==='flex'){forum.style.display='none';forum.replaceChildren()}
+ root.dataset.paper=mode
+ root.querySelectorAll('.cd31nav button').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode.replace('__','')))
+}
+function cdPaperShell(){
+ const root=document.getElementById('cd-modal-root'),q=s=>root.querySelector(s)
+ if(q('.paperBar'))return
+ const header=q('.cd-header'),back=q('#cd-hback'),nav=q('.cd31nav')
+ const bar=cd31Node(header,'div');bar.className='paperBar topbar'
+ header.before(bar)
+ cdMakeDraggable(root,bar)
+ bar.append(back);back.textContent='‹ 返回';back.className='back-btn';back.title='返回上一页'
+ const brand=cd31Node(bar,'div');brand.className='brand'
+ cd31Node(brand,'span','记').className='brand-mark'
+ cd31Node(brand,'span',SillyTavern.getContext().chatId||'角色日记').className='paperName'
+ cd31Node(bar,'div').className='topbar-sp'
+ const search=q('#cd-hsearch')
+ for(const [title,icon,fn] of [['全局搜索','search',()=>{search.hidden=!search.hidden;if(!search.hidden)q('#cd-hsearch-input').focus()}],['页面地图','grid',()=>cdPaperGo('sitemap')],['记忆存档盘','save',cdPaperSaveDrawer]]){
+  const b=cd31Button(bar,'',fn);b.className='icon-btn';b.innerHTML=cdPaperIcons[icon];b.title=title
+ }
+ search.hidden=true;bar.after(search)
+ for(const id of ['theme','fullscreen','close']){
+  const b=q('#cd-btn-'+id);bar.append(b);b.classList.add('icon-btn')
+  if(id==='fullscreen')b.innerHTML='<svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>'
+  if(id==='close')b.innerHTML='<svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>'
+  if(id==='theme')b.textContent='◐'
+ }
+ const work=cd31Node(nav.parentNode,'div');work.className='workspace paperWork'
+ nav.before(work);work.append(nav,q('#cd-body'),q('#cd-settings-panel'))
+ nav.classList.add('sidebar')
+ nav.querySelectorAll('small').forEach(n=>n.className='nav-group-label')
+ for(const b of nav.querySelectorAll('button')){
+  b.className='nav-item'
+  b.insertAdjacentHTML('afterbegin',cdPaperIcons[cdPaperPages[b.dataset.mode][1]])
+ }
+ cdPaperActive('home')
+}
+function cdPaperMenu(mode){
+ const host=document.getElementById('cd-content')
+ host.replaceChildren()
+ const keys=Object.keys(cdPaperPages)
+ const list=mode==='more'?keys.slice(9,16):mode==='system'?['log','export','clear','help','changelog','settings']:keys
+ const grid=cd31Node(host,'div');grid.className='grid-3 paperGrid'
+ for(const k of list){
+  if(k===mode)continue
+  const [title,icon,desc]=cdPaperPages[k]
+  const b=cd31Button(grid,'',()=>cdPaperGo(k));b.className='card';b.dataset.page=k
+  cd31Node(b,'span').innerHTML=cdPaperIcons[icon];b.firstChild.className='row-ico'
+  const text=cd31Node(b,'div');cd31Node(text,'div',title).className='row-title'
+  if(desc)cd31Node(text,'div',desc).className='row-sub'
+ }
+ if(mode==='more')cd31Button(host,'全部工具',cdMoreOpen).className='btn'
+}
+async function cdPaperHome(autoSum,pendingFloors,edit){
+ const host=document.getElementById('cd-content')
+ const previous=cd31Node(document.createDocumentFragment(),'details')
+ previous.className='paperExtras card';previous.open=edit
+ cd31Node(previous,'summary','自定义概览与工具')
+ previous.append(...host.childNodes)
+ const panel=cd31Node(host,'div');panel.className='paperHome'
+ host.append(previous)
+ const ctx=SillyTavern.getContext(),data=await cdGetData()
+ if(!panel.isConnected)return
+ const S={autoSum,pendingFloors,chapterTitle:escapeHtml(String(data._chapterTitle||data.archive?.chapterTitle||ctx.name2||'角色日记')),diaries:Object.values(data.diaries||{}).flat()}
+ const I=cdPaperIcons
+ panel.innerHTML=`
+    <div class="hero-panel">
+      <div class="hero-head">
+        <div>
+          <div class="hero-ch">${S.chapterTitle}</div>
+          <div class="hero-title">${escapeHtml(String(ctx.chatId||ctx.name2||"角色日记"))}</div>
+          <div class="hero-meta">${S.pendingFloors > 0 ? `有 ${S.pendingFloors} 层新对话待总结` : '全部对话已记录完毕'} · 已归档 ${S.diaries.length} 篇日记</div>
+        </div>
+        <span class="pill ${S.autoSum?'sage':''}">${S.autoSum?'● 自动中':'○ 已暂停'}</span>
+      </div>
+      <div class="progress"><i style="width:${Math.round((1-S.pendingFloors/Math.max(1,ctx.chat.length))*100)}%"></i></div>
+      <div class="hero-actions" style="grid-template-columns:repeat(4,minmax(0,1fr));">
+        <button class="act-tile pri" data-go="quickSummarize">${I.spark}<span>立即总结</span><span class="sub">${S.pendingFloors>0?S.pendingFloors+' 层待处理':'已是最新'}</span></button>
+        <button class="act-tile ${S.autoSum?'on':''}" data-go="toggleAutoSum">${I.power}<span>${S.autoSum?'关闭总结':'开启总结'}</span><span class="sub">${S.autoSum?'运行中':'已暂停'}</span></button>
+        <button class="act-tile" data-go="openCompressModal">${I.layers}<span>压缩档案</span><span class="sub">整理剧情</span></button>
+        <button class="act-tile save" data-go="openSaveDrawer">${I.save}<span>记忆存档</span><span class="sub">读取中</span></button>
+      </div>
+    </div>
+
+    <div class="paperQuick"></div>
+
+    <div class="group-label">主要内容</div>
+    <div class="list-group">
+      <button class="list-row" data-go="diary"><span class="row-ico dark">${I.book}</span><div class="row-main"><div class="row-title">角色日记</div><div class="row-sub">按角色阅读 · 搜索 / 收藏 / 心情统计 / 随机回顾</div></div><span class="chev">›</span></button>
+      <button class="list-row" data-go="plot"><span class="row-ico sage">${I.doc}</span><div class="row-main"><div class="row-title">剧情档案</div><div class="row-sub">9 类完整字段 · 时间线 · 原文编辑 · TXT 导入导出</div></div><span class="chev">›</span></button>
+      <button class="list-row" data-go="status"><span class="row-ico amber">${I.map}</span><div class="row-main"><div class="row-title">状态与关系</div><div class="row-sub">角色状态 · 好感 · 关系图 · 旅程地图 · 备忘录</div></div><span class="chev">›</span></button>
+      <button class="list-row" data-go="saves"><span class="row-ico">${I.save}</span><div class="row-main"><div class="row-title">游戏存档盘</div><div class="row-sub">按角色分组 · 封面 · 感言 · ZIP/JSON 导入导出</div></div><span class="chev">›</span></button>
+    </div>
+
+    <div class="group-label">整理与配置</div>
+    <div class="list-group">
+      <button class="list-row" data-go="floors"><span class="row-ico">${I.layers}</span><div class="row-main"><div class="row-title">楼层管理与压缩</div><div class="row-sub">只保留最近 N 层 · 批量补写 · 压缩融合剧情档案</div></div><span class="chev">›</span></button>
+      <button class="list-row" data-go="phone"><span class="row-ico sage">${I.phone}</span><div class="row-main"><div class="row-title">手机与小助手</div><div class="row-sub">私聊 · 群聊 · LIWE 小助手 · 四位心理大师</div></div><span class="chev">›</span></button>
+      <button class="list-row" data-go="settings"><span class="row-ico">${I.gear}</span><div class="row-main"><div class="row-title">设置</div><div class="row-sub">省心预设与清晰的分区开关</div></div><span class="chev">›</span></button>
+      <button class="list-row" data-go="more"><span class="row-ico amber">${I.grid}</span><div class="row-main"><div class="row-title">更多功能</div><div class="row-sub">论坛 · 情报表 · 向量库 · 注入与提示词 · 彩蛋 · 日志</div></div><span class="chev">›</span></button>
+    </div>`
+ const routes={diary:'browse',plot:'archive',status:'graph',saves:'save',openSaveDrawer:'save'}
+ for(const b of panel.querySelectorAll('[data-go]'))b.onclick=async()=>{
+  const k=b.dataset.go
+  try{
+   if(k==='openSaveDrawer')return await cdPaperSaveDrawer()
+   if(k==='quickSummarize')await cdRunDiary({manual:true})
+   else if(k==='toggleAutoSum')await cdToggleAutoSummary()
+   else if(k==='openCompressModal')cdPaperCompress()
+   else await cdPaperGo(routes[k]||k)
+  }catch(e){toastr.error(e.message)}
+ }
+ const floor=document.querySelector('.cd31nav [data-mode=floors]')
+ floor?.querySelector('.nav-badge')?.remove()
+ if(floor&&pendingFloors)cd31Node(floor,'span',String(pendingFloors)).className='nav-badge'
+ const count=panel.querySelector('.save .sub')
+ cdSaveGetLib().then(lib=>{count.textContent=Object.values(lib).flat().filter(Boolean).length+' 个槽位'}).catch(()=>{count.textContent='读取失败'})
+ await cd31Floors(panel.querySelector('.paperQuick'))
+}
+function cdPaperSections(tab){
+ const host=document.getElementById('cd-content'),editor=host.querySelector(':scope > details.cd31')
+ delete host.dataset.reading
+ if(!editor)return
+ if(tab==='snap')return cdPaperTable(host,editor)
+ editor.open=false
+ const bar=document.createElement('nav');bar.className='seg-bar paperTabs'
+ host.prepend(bar)
+ function add(label,fn){
+  const b=cd31Button(bar,label,()=>{
+   for(const btn of bar.children)btn.classList.toggle('active',btn===b)
+   return fn()
+  })
+  b.className='seg-btn'
+  if(bar.children.length===1)b.classList.add('active')
+ }
+ const lift=el=>{if(el){bar.after(el);if(el.tagName==='DETAILS')el.open=true}}
+ if(tab==='diary'){
+  const list=host.querySelector('.cd-card-list'),search=host.querySelector('.cd-browse-toolbar'),overview=host.querySelector('.cd-browse-overview-wrap')
+  const filter=search?.querySelector('select')
+  if(filter){
+   filter.hidden=true
+   const chips=cdPaperEl(search,'div','paperPeople')
+   for(const o of filter.options)cdPaperAction(chips,o.value||'全部',()=>{
+    filter.value=o.value
+    filter.dispatchEvent(new Event('change',{bubbles:true}))
+   },'btn sm'+(o.selected?' pri':''))
+   cdPaperAction(search,'批量管理',()=>{
+    host.dataset.reading='edit';lift(editor);host.scrollTop=0
+   })
+  }
+  const fav=cd31Node(host,'div');fav.className='paperFav'
+  function show(mode){
+   host.dataset.reading=mode
+   if(!overview&&(mode==='mood'||mode==='random'))host.dataset.reading='list'
+   editor.open=false
+   fav.replaceChildren()
+   if(mode==='fav'){
+    const rows=cdGetGlobalFavs()
+    if(!rows.length)cd31Node(fav,'p','还没有收藏日记')
+    for(const row of rows){
+     const c=cd31Node(fav,'article');c.className='card'
+     cd31Node(c,'strong',row.name+' · '+row.date)
+     cd31Node(c,'p',row.entry)
+    }
+    lift(fav)
+   }else if(mode==='list'){lift(list);lift(search)}
+   else if(overview){
+    lift(overview)
+    for(const el of overview.querySelectorAll('.cd-browse-overview-item'))el.hidden=el.classList.contains('cd-browse-random')!==(mode==='random')
+   }else toastr.info('清除筛选或添加日记后查看')
+  }
+  for(const [k,t] of Object.entries({list:'全部日记',fav:'收藏列表',mood:'心情统计',random:'随机回顾'}))add(t,()=>show(k))
+  show('list')
+  host.querySelectorAll('.cd-entry-head button').forEach((btn,i)=>btn.setAttribute('aria-label',['收藏','心理补全','编辑','重新生成','删除'][i%5]))
+  host.querySelectorAll('.cd-diary-card').forEach((c,i)=>{c.open=true;c.classList.remove('has-cover');c.style.backgroundImage='none'})
+  list?.querySelectorAll('.cd-entry').forEach((e,i)=>e.open=i<4)
+ }
+ if(tab==='arc'){
+  const raw=host.querySelector('.cd-arch-rawedit')
+  add('剧情档案',()=>{editor.open=false;host.append(editor,raw)})
+  add('时间线',()=>cdSwitchView('timeline'))
+  add('原文编辑',()=>{lift(raw);raw.querySelector('details').open=true})
+  add('压缩预览',()=>cdPaperCompressionInfo(raw))
+  host.append(editor)
+  cdPaperPlot(host,bar,editor)
+ }
+ if(tab==='rel'){
+  const grid=cd31Node(host,'div');grid.className='grid-2 paperStatus'
+  for(const el of host.querySelectorAll('.cd-st-prob,.cd-st-map,.cd-st-tasks,.cd-st-memo'))grid.append(el)
+  lift(grid);add('状态与关系',()=>lift(grid))
+ }
+ if(tab==='card'||tab==='snap'){
+  host.append(editor);add(tab==='card'?'数据管理':'当前表格',()=>{editor.open=false;host.append(editor)})
+ }
+ if(tab!=='diary'||!host.querySelector('.paperPeople'))add('编辑与批量管理',()=>{if(tab==='diary')host.dataset.reading='edit';lift(editor)})
+}
+function cdPaperSlots(groups){
+ const host=document.getElementById('cd-content'),grid=host.querySelector('.cd-sv-grid')
+ if(!grid||!groups.length)return
+ const wrapper=cd31Node(host,'details')
+ cd31Node(wrapper,'summary','按角色管理存档与感言')
+ wrapper.append(grid)
+ const bar=cd31Node(host,'div');bar.className='seg-bar paperTabs'
+ const list=cd31Node(host,'div')
+ host.prepend(bar,host.querySelector('.cd-sv-top'),list)
+ function draw(filter){
+  list.replaceChildren()
+  Array.from(bar.children).forEach((b,i)=>b.classList.toggle('active',i===filter+1))
+  groups.forEach(({charName,slots},index)=>{
+   if(filter>=0&&filter!==index)return
+   slots.forEach((rec,i)=>{
+    if(!rec)return
+    const card=cd31Node(list,'article');card.className='card paperSlot'
+    cd31Node(card,'small',(rec.star?'★ ':'')+'SLOT '+String(i+1).padStart(2,'0')+' · '+charName)
+    cd31Node(card,'div',rec.note||rec.chapterTitle||rec.chatFile||'未命名存档').className='card-title'
+    cd31Node(card,'p',[rec.time,rec.chatFile,rec.floorCount!=null?rec.floorCount+' 层':''].filter(Boolean).join(' · ')).className='card-sub'
+    const actions=cd31Node(card,'div');actions.className='toolbar'
+    for(const [label,fn] of [['预览与读档',cdSaveLoadById],['改名',cdSaveAskRename],['感言',cdSaveShowMemo],[rec.star?'取消置顶':'置顶',cdSaveToggleStar]]){
+     cd31Button(actions,label,()=>fn(rec.id,charName)).className='btn xs'+(fn===cdSaveLoadById?' pri':'')
+    }
+    cd31Button(actions,'管理',()=>cdSaveGoSlots(charName)).className='btn xs'
+   })
+  })
+ }
+ ;['全部',...groups.map(g=>g.charName)].forEach((name,i)=>cd31Button(bar,name,()=>draw(i-1)).className='seg-btn')
+ draw(-1)
+}
+
+// Keep compression behind explicit confirmation, then use the existing host action.
+function cdPaperCompress(){
+ const root=document.getElementById('cd-modal-root')
+ const dlg=cd31Node(root,'dialog');dlg.className='paperDialog'
+ cd31Node(dlg,'h3','压缩融合剧情档案')
+ cd31Node(dlg,'p','将使用当前总结接口处理剧情档案并保存结果。是否继续？')
+ const actions=cd31Node(dlg,'div');actions.className='toolbar'
+ cd31Button(actions,'取消',()=>dlg.close()).className='btn'
+ const identity=cd31Identity()
+ cd31Button(actions,'确认压缩',async()=>{
+  dlg.close()
+  if(cd31Identity()!==identity)throw Error('聊天已切换，请重新打开')
+  if(cdViewMode!=='floors')await cdSwitchView('floors')
+  const b=root.querySelector('#cd-do-compress')
+  if(!b||b.disabled||cd31Identity()!==identity)throw Error('当前无法压缩，请检查聊天与档案')
+  b.click()
+ }).className='btn pri'
+ dlg.onclose=()=>dlg.remove()
+ dlg.showModal()
+}
+function cdPaperPlot(host,bar,editor){
+ const head=host.querySelector('.cd-arc-v6-top')
+ const tools=cd31Node(host,'div');tools.className='toolbar paperPlot'
+ const search=cd31Node(tools,'input');search.type='search';search.placeholder='搜索并定位字段或内容…'
+ const groups=[...host.querySelectorAll('.cd-arc-v6-group')]
+ if(groups.length)groups[0].open=true
+ function locate(){
+  const q=search.value.trim().toLowerCase()
+  let found=0
+  for(const el of groups){
+   el.hidden=!!q&&!el.textContent.toLowerCase().includes(q)
+   if(!el.hidden){el.open=!!q||found===0;found++}
+  }
+  result.textContent=q?found+' 项':''
+ }
+ search.oninput=locate
+ const result=cd31Node(tools,'small')
+ cd31Button(tools,'定位',locate).className='btn sm'
+ cd31Button(tools,'复制',()=>host.querySelector('#cd-arch-copy-all')?.click()).className='btn sm'
+ cd31Button(tools,'导入',()=>editor.querySelector('input[type=file]')?.click()).className='btn sm'
+ cd31Button(tools,'压缩',cdPaperCompress).className='btn sm'
+ bar.after(...[head,tools,...groups].filter(Boolean))
+}
+
+// Source: src/v31/secondary.js
+// v3.1 secondary views. All text from host records goes through textContent/value.
+function cdPaperEl(host,tag,cls,text){
+ const el=cd31Node(host,tag,text)
+ el.className=cls
+ return el
+}
+function cdPaperAction(host,label,fn,cls='btn sm'){
+ const b=cd31Button(host,label,fn)
+ b.className=cls
+ return b
+}
+function cdPaperTabs(host,labels,select,initial=0){
+ const nav=cdPaperEl(host,'nav','seg-bar paperTabs paperSecondaryTabs')
+ function change(i){
+  for(const [j,b] of Array.from(nav.children).entries()){
+   b.classList.toggle('active',i===j)
+   b.setAttribute('aria-pressed',String(i===j))
+  }
+  return select(i)
+ }
+ labels.forEach((label,i)=>cdPaperAction(nav,label,()=>change(i),'seg-btn'))
+ nav.select=change
+ if(initial>=0)change(initial)
+ return nav
+}
+function cdPaperDrawer(title){
+ const root=document.getElementById('cd-modal-root')
+ root.querySelector('.paperMask')?.dismiss()
+ const mask=cdPaperEl(root,'div','paperMask')
+ const drawer=cdPaperEl(mask,'aside','paperDrawer')
+ drawer.setAttribute('role','dialog');drawer.setAttribute('aria-label',title)
+ const head=cdPaperEl(drawer,'div','card-hd')
+ cdPaperEl(head,'strong','card-title',title)
+ const old=document.activeElement
+ const close=cdPaperAction(head,'关闭',()=>mask.dismiss())
+ const body=cdPaperEl(drawer,'div','paperDrawerBody')
+ mask.dismiss=()=>{mask.restore?.();mask.remove();if(old?.isConnected)old.focus()}
+ mask.onclick=e=>{if(e.target===mask)mask.dismiss()}
+ mask.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();mask.dismiss()}}
+ close.focus()
+ return {mask,body}
+}
+function cdPaperBackups(){
+ const {mask,body}=cdPaperDrawer('编辑前备份')
+ const all=cdGetBackups()
+ if(!all.length)cd31Node(body,'p','当前聊天暂无备份')
+ all.forEach((x,i)=>cdPaperEl(body,'div','list-row','备份 '+(i+1)+' · '+(x.time?new Date(x.time).toLocaleString():'')+' '+(x.reason||'')))
+ cdPaperAction(body,'管理与恢复',async()=>{
+  mask.dismiss();await cdSwitchView('manage')
+  document.querySelector('.cd-bk-restore')?.scrollIntoView({block:'center'})
+ })
+}
+function cdPaperVector(a,total,d,entries){
+ const host=document.querySelector('#cd-content .cd-egg')
+ if(!host)return
+ const blocks=[...host.querySelectorAll('.cd-egg-section')]
+ const {pages,nav,deck}=cdPaperDeck(host,['记忆库','检索测试','Embedding','Rerank'])
+ nav.classList.add('cd31sections')
+ const [lib,test,embed,rank]=pages
+ const q=id=>host.querySelector('#cd-'+id)
+ const save=q('vec-save'),actions=save.parentNode
+ const result=q('vec-test-result')
+ const tools=cdPaperEl(test,'div','card')
+ const query=cdPaperEl(tools,'input','paperInput');query.id='cd-paper-query';query.placeholder='输入查询内容，留空则随机抽样'
+ const tests=cdPaperEl(tools,'div','toolbar')
+ tests.append(q('vec-test'),q('vec-diary-test'));tools.append(result)
+ const card=cdPaperEl(lib,'section','card paperIndex')
+ const title=cdPaperEl(card,'div','card-title','向量索引状态 ')
+ cdPaperEl(title,'span','pill sage',(a+d)+' 条向量 · '+(total+entries)+' 条原文')
+ cdPaperEl(card,'p','card-sub','剧情档案 '+a+' / '+total+' · 角色日记 '+d+' / '+entries)
+ const builds=cdPaperEl(card,'div','toolbar')
+ builds.append(q('vec-rebuild'),q('vec-diary-rebuild'))
+ const other=cdPaperEl(card,'details','paperAdvanced')
+ cd31Node(other,'summary','高级参数、索引明细与清理')
+ for(const [i,b] of blocks.entries()){
+  b.classList.add('card')
+  if(b.contains(q('rerank-enabled')))rank.append(b)
+  else if(b.contains(q('vec-emb-details')))embed.append(b)
+  else other.append(b)
+ }
+ actions.className='toolbar';other.append(actions)
+ deck.append(save)
+ const sync=()=>{save.hidden=pages[0].hidden===false&&!other.open};other.ontoggle=sync;nav.addEventListener('click',sync);sync()
+ const tip=host.querySelector('.cd-tip')
+ if(tip)other.append(tip)
+ for(const el of [...host.children])if(el!==deck)other.append(el)
+}
+function cdPaperTable(host,editor){
+ const rules=host.querySelector('.cd-set-section'),fields=host.querySelector('#cd-lt-prompt')?.parentElement
+ const current=host.querySelector('#cd-lt-refresh')?.parentElement?.parentElement
+ if(!rules||!fields||!current)return
+ const original=rules.parentElement,save=host.querySelector('#cd-lt-save')
+ const {pages,deck,nav}=cdPaperDeck(host,['当前表格','字段编辑','自动规则','历史快照'])
+ const [show,edit,auto,snap]=pages
+ show.append(current);edit.append(fields);auto.append(rules);snap.append(editor);editor.open=true
+ for(const el of [current,fields,rules])el.classList.add('card')
+ const controls=cdPaperEl(deck,'div','toolbar');controls.append(save)
+ const intro=cdPaperEl(auto,'details','card')
+ cd31Node(intro,'summary','填表说明');intro.append(original)
+ const sync=()=>controls.hidden=edit.hidden&&auto.hidden
+ nav.addEventListener('click',sync);sync()
+}
+function cdPaperEgg(data){
+ const host=document.getElementById('cd-content'),wrap=host.querySelector('.cd-egg')
+ if(!wrap)return
+ const blocks=[...wrap.querySelectorAll(':scope > .cd-egg-section')]
+ const {pages}=cdPaperDeck(wrap,['成就','塔罗占卜','小剧场','年度报告','热力图','收藏','日记编辑'])
+ blocks.forEach((b,i)=>{b.classList.add('card');(pages[i>=4?i+1:i]||pages[0]).append(b)})
+ cdPaperAction(pages[2],'剧本库',()=>cdSwitchView('theatre'))
+ const heat=cdPaperEl(pages[4],'div','card')
+ heat.innerHTML=cdRenderHeatmap(data)||'暂无日记'
+ for(const el of [...wrap.children])if(!el.matches('.paperDeck,.cd-write-divider'))pages[0].append(el)
+ wrap.querySelectorAll(':scope > .cd-write-divider').forEach(el=>el.remove())
+}
+function cdPaperSystem(){
+ const host=document.getElementById('cd-content')
+ const logs=cdPaperEl(document.createDocumentFragment(),'section','card paperLogs')
+ cdPaperEl(logs,'h3','card-title','运行日志与诊断')
+ logs.append(...host.childNodes)
+ const data=cdPaperEl(host,'section','card paperSystem')
+ cdPaperEl(data,'h3','card-title','数据管理与导出迁移')
+ const actions=cdPaperEl(data,'div','toolbar')
+ for(const [key,label] of [['export','导出与迁移'],['manage','数据管理'],['backup','备份与恢复'],['clear','选择性清理']]){
+  cdPaperAction(actions,label,()=>key==='backup'?cdPaperBackups():cdSwitchView(key),'btn sm '+(key==='clear'?'danger':''))
+ }
+ host.append(logs)
+ const links=cdPaperEl(host,'div','list-group')
+ for(const [k,t] of [['changelog','更新记录'],['help','新手引导与帮助']])cdPaperAction(links,t+'　›',()=>cdSwitchView(k),'list-row')
+}
+function cdPaperForum(R,reset){
+ for(const id of ['worldQ','rosterQ']){
+  if(!R.querySelector('#'+id)){
+   const b=cd31Node(R,'button');b.id=id;b.hidden=true
+  }
+ }
+ const ids=['','worldQ','homeQ','rosterQ','loveQ','mangaQ','cfImgOpenLib','mgQ']
+ const parent=R.parentElement
+ const nav=cdPaperTabs(parent,['信息流','世界档案','我的主页','角色合集','匿名缘遇','漫境绘图','图库相册','管理设置'],i=>{
+  reset()
+  if(i){
+   const b=R.querySelector('#'+ids[i])
+   if(b)b.click()
+   else toastr.warning('此功能尚未加载')
+  }
+ },-1)
+ nav.classList.add('paperForumTabs')
+ parent.prepend(nav)
+ parent.classList.add('paperForumFrame')
+ nav.select(0)
+ R.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>{
+  if(!R.querySelector('.panel.open'))nav.select(0)
+ }))
+}
+function cdPaperFloorDrawer(list){
+ const parent=list.parentElement,anchor=document.createComment('floor details')
+ list.before(anchor)
+ const {mask,body}=cdPaperDrawer('逐层明细')
+ body.append(list);list.open=true
+ mask.restore=()=>{list.open=false;if(parent.isConnected)anchor.replaceWith(list)}
+}
+async function cdPaperSaveDrawer(){
+ const {mask,body}=cdPaperDrawer('记忆存档盘')
+ const identity=cd31Identity()
+ const top=cdPaperEl(body,'div','toolbar')
+ const name=cdPaperEl(top,'input','paperInput');name.placeholder='命名新存档'
+ cdPaperAction(top,'新建存档',()=>{
+  if(identity!==cd31Identity())throw Error('聊天已切换')
+  if(!_cdSaveCurChar())throw Error('请先进入角色聊天')
+  const note=name.value.trim()
+  mask.dismiss()
+  cdSaveDial('存一个新档','核对备注、感言和保留楼层',note,'',async(n,m)=>{
+   if(n===null)return
+   try{
+    if(identity!==cd31Identity())throw Error('聊天已切换，已取消存档')
+    await cdSaveWrite(0,n,m)
+    if(cdViewMode==='home')await cdRenderHome()
+   }catch(e){toastr.error(e.message)}
+  })
+ },'btn sm pri')
+ const groups=await cdSaveGetAllGroups()
+ if(!mask.isConnected||identity!==cd31Identity())return
+ for(const g of groups)for(const [i,r] of g.slots.entries()){
+  if(!r)continue
+  const slot=cdPaperEl(body,'section','card paperSlot')
+  cd31Node(slot,'small','SLOT '+String(i+1).padStart(2,'0')+' · '+g.charName)
+  cdPaperEl(slot,'div','card-title',r.note||r.chapterTitle||'未命名存档')
+  cdPaperEl(slot,'p','card-sub',r.time||'')
+  cdPaperAction(slot,'预览与读档',()=>{mask.dismiss();return cdSaveLoadById(r.id,g.charName)})
+ }
+ cdPaperAction(body,'进入完整存档盘',()=>{mask.dismiss();return cdSwitchView('save')})
+}
+function cdPaperRituals(list){
+ const host=document.getElementById('cd-content')
+ const nav=host.querySelector('.cd31sections')
+ const extra=cdPaperEl(host,'details','card')
+ cd31Node(extra,'summary','定位符契与说明')
+ if(nav)extra.append(nav)
+ const hint=host.querySelector('.cd-ritual-hint')
+ if(hint)extra.append(hint)
+ const preview=cdPaperEl(host,'section','card paperOrder')
+ const row=cdPaperEl(preview,'div','card-hd')
+ cdPaperEl(row,'strong','card-title','实时注入顺序预览')
+ const labels={before:'开头',chat:'对话中',after:'末尾'}
+ const slots=Object.keys(labels).map(k=>[k,list.filter(m=>m.enabled&&m.position===k)]).filter(([,ms])=>ms.length)
+ const text=slots.map(([k,ms])=>labels[k]+' · '+ms.map(m=>m.name).join('、')).join(' → ')||'暂无启用的符契'
+ cdPaperAction(row,'复制预览',()=>cdCopyPlain(text,'已复制'))
+ cdPaperEl(preview,'span','pill sage',text)
+ const caption=cdPaperEl(host,'div','group-label','仪式注入台 · '+list.length+' 个符契')
+ host.prepend(preview,caption)
+ for(const card of host.querySelectorAll('.cd-rit-mod')){
+  const name=card.querySelector('.cd-rit-name')
+  const current=card.querySelector('.cd-rit-curr')
+  if(current)name.append(current)
+  card.querySelector('[data-role=toggle]').textContent='展开详情'
+ }
+ cdRenderPromptPage(true)
+}
+function cdPaperForm(title,description,fields=[],ok='保存'){
+ return new Promise(resolve=>{
+  const root=document.getElementById('cd-modal-root')
+  const dlg=cdPaperEl(root,'dialog','paperDialog')
+  cdPaperEl(dlg,'h3','card-title',title)
+  if(description)cd31Node(dlg,'p',description)
+  const inputs=fields.map(([label,value,large])=>{
+   const line=cdPaperEl(dlg,'label','paperField',label)
+   const input=cdPaperEl(line,large?'textarea':'input','paperInput')
+   input.value=value||''
+   if(large)input.rows=7
+   return input
+  })
+  const bar=cdPaperEl(dlg,'div','toolbar')
+  cdPaperAction(bar,'取消',()=>dlg.close())
+  cdPaperAction(bar,ok,()=>dlg.close('ok'),'btn sm pri')
+  dlg.onclose=()=>{dlg.remove();resolve(dlg.returnValue==='ok'?inputs.map(x=>x.value):null)}
+  dlg.showModal()
+ })
+}
+function cdPaperDeck(host,labels){
+ const deck=cdPaperEl(host,'section','paperDeck')
+ host.prepend(deck)
+ const pages=labels.map(()=>cdPaperEl(deck,'section','paperPage'))
+ const nav=cdPaperTabs(deck,labels,i=>pages.forEach((p,n)=>p.hidden=n!==i))
+ deck.prepend(nav)
+ return {deck,pages,nav}
+}
+function cdPaperFeedTools(R,filter){
+ const fl=R.querySelector('#fl')
+ const main=cdPaperEl(fl,'div','toolbar paperFeedActions')
+ const world=cdPaperEl(main,'select','paperInput')
+ world.setAttribute('aria-label','筛选世界')
+ const refresh=()=>{
+  const selected=world.value
+  world.replaceChildren(new Option('全部世界',''))
+  for(const value of new Set(cdForumGetPosts().map(p=>p.world).filter(Boolean)))world.add(new Option(value,value))
+  world.value=selected
+ }
+ refresh()
+ world.onfocus=refresh
+ world.onchange=()=>filter(world.value)
+ const publish=R.querySelector('#openEditorBtn')
+ const npc=R.querySelector('#genFoldHead')
+ if(publish)cdPaperAction(main,'发帖',()=>publish.click(),'btn sm pri')
+ if(npc)cdPaperAction(main,'NPC 发帖',()=>npc.click())
+ const advanced=cdPaperEl(fl,'details','paperFeedTools')
+ cd31Node(advanced,'summary','更多').title='搜索、收藏与设置'
+ for(const el of [...fl.children]){
+  if(el.matches('.fl-bar,.boardline,.crea,.toolbar:not(.paperFeedActions),.cd31forumsearch,.compose-bar'))advanced.append(el)
+ }
+ fl.prepend(main);main.append(advanced)
+}
+function cdPaperPost(d,p,i,multi,selected){
+ d.classList.add('card')
+ const header=cdPaperEl(d,'div','paperPostHeader')
+ if(multi){
+  const mark=cdPaperEl(header,'input','p-multi');mark.type='checkbox';mark.dataset.i=i;mark.checked=selected
+ }
+ const av=cdPaperEl(header,'button','fpost-av',String(p.auth||'帖').slice(0,1))
+ av.dataset.npc=p.auth||''
+ const name=cdPaperEl(header,'span','p-auth',p.auth||'匿名');name.dataset.role=p.auth||''
+ cdPaperEl(name,'span','brief','名片').dataset.npc=p.auth||''
+ cdPaperEl(header,'span','pill',p.world||'跨界')
+ if(p.time)cdPaperEl(header,'small','',p.time)
+ cdPaperEl(d,'h3','card-title',p.title||'无标题')
+ cdPaperEl(d,'p','paperExcerpt',cdForumExcerpt(p.text||'',220))
+ const bar=cdPaperEl(d,'div','toolbar')
+ cdPaperEl(bar,'span','pill','热度 '+(p.hot||0))
+ if(!multi)cdPaperEl(bar,'button','p-fav btn xs'+(p.fav?' amber':''),p.fav?'已收藏':'收藏').dataset.fav=i
+ cdPaperEl(bar,'button','btn xs','回复 ('+(p.replies?.length||0)+')')
+}
+async function cdPaperConfirm(message){
+ const root=document.getElementById('cd-modal-root')
+ if(!root?.getClientRects().length)return window.confirm(message)
+ const identity=cd31Identity(),page=cdViewMode
+ const result=await cdPaperForm('确认操作',message,[],'确认')
+ return !!result&&page===cdViewMode&&identity===cd31Identity()
+}
+async function cdPaperAsk(label,value=''){
+ const result=await cdPaperForm('编辑',null,[[label,value,String(value).length>60||label.includes('JSON')]])
+ return result?.[0]??null
+}
+function cdPaperCompressionInfo(raw){
+ const {body,mask}=cdPaperDrawer('压缩预览')
+ cdPaperEl(body,'p','card-sub','以下是当前档案原文的字数。压缩结果由实际调用生成。')
+ const group=cdPaperEl(body,'div','list-group')
+ for(const t of raw.querySelectorAll('[data-arch-key]')){
+  const row=cdPaperEl(group,'div','list-row')
+  cdPaperEl(row,'span','row-main',t.dataset.archKey)
+  cdPaperEl(row,'span','pill',Array.from(t.value).length+' 字')
+ }
+ cdPaperAction(body,'检查并压缩已保存的档案',()=>{mask.dismiss();cdPaperCompress()},'btn sm pri')
 }
 // END GENERATED V31 MODULES
