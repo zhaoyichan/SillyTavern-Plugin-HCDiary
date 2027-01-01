@@ -240,11 +240,11 @@ function cdCharOptions(cur) {
 const PLUGIN_ID  = 'character-diary';
 const MODAL_ID   = 'cd-modal-root';
 const FAB_ID     = 'cd-fab';
-const PLUGIN_VERSION = '2.25.0';
+const PLUGIN_VERSION = '2.25.1';
 /* ★ FIX23：构建标识，用于定位用户跑的是哪批代码。
    CD_BUILD = 本版所基于的提交短 sha，配合 PLUGIN_VERSION 即可唯一确定版本；
    下次改动代码时请一并更新（无法自指自身 sha，故取基线）。 */
-const CD_BUILD = '3ccc082';
+const CD_BUILD = '28201ef';
 const CD_BUILD_DATE = '2027-01-01';
 const REPO_URL = 'https://api.github.com/repos/zhaoyichan/SillyTavern-Plugin-HCDiary/releases/latest';
 /* ★ FIX32：更新探测的另外两条入口。
@@ -6302,7 +6302,7 @@ async function cdNativeHide(ctx, ranges, hide) {
               if (isErr) {
                 if (typeof cdAddLog === 'function') { try { cdAddLog('warn', '[隐藏·原生] ' + cmdName + ' ' + i + ' 报错', { err: (r.errorMessage || r.error) }); } catch (e2) {} }
                 ok = false;
-              } else { ok = true; nativeCount++; }
+              } else { m.is_system=!!hide; ok = true; nativeCount++; }
             } catch (err) { ok = false; if (typeof cdAddLog === 'function') { try { cdAddLog('warn', '[隐藏·原生] ' + cmdName + ' ' + i + ' 异常', { err: err && err.message }); } catch (e2) {} } }
           }
           if (!ok) {
@@ -6359,7 +6359,7 @@ async function cdHideOldFloors(keepCount) {
   let visibleStart = chat.length;
   for (let i = chat.length - 1; i >= 0; i--) {
     const m = chat[i];
-    if (!m || m.is_system || cdIsHCHidden(m)) continue;   // 原生系统消息 / 已隐藏 不算可见
+    if (!m || !String(m.mes||'').trim() || m.is_system || cdIsHCHidden(m)) continue;   // 原生系统消息 / 已隐藏 不算可见
     found++;
     if (found >= keepCount) { visibleStart = i; break; }
   }
@@ -6369,7 +6369,7 @@ async function cdHideOldFloors(keepCount) {
   const toHide = [];
   for (let i = 0; i < visibleStart; i++) {
     const m = chat[i];
-    if (m && m.mes && String(m.mes).trim() && !cdIsHCHidden(m)) toHide.push(i);
+    if (m && !m.is_system && m.mes && String(m.mes).trim() && !cdIsHCHidden(m)) toHide.push(i);
   }
   if (!toHide.length) { cdAddLog('info', '[隐藏] 没有可隐藏的楼层'); return; }
   // ★ 方案B：调用原生 /hide
@@ -7267,11 +7267,11 @@ async function cdHideRecordedKeepNewest(keepCount) {
   let data = null;
   try { data = await cdGetData(); } catch (e) { cdAddLog('warn', '[隐藏·即时] 读数据失败 ' + (e && e.message)); data = {}; }
   const lastFloor = (typeof data.lastFloor === 'number') ? data.lastFloor : -1;
-  const pfSet = {};
-  (Array.isArray(data.processedFloors) ? data.processedFloors : []).forEach(function (x) { pfSet[x] = true; });
+  const pfSet = new Set((Array.isArray(data.processedFloors) ? data.processedFloors : []).map(Number));
+  const paired = typeof cdGetSettings==='function' ? cdCollectedPrompts(chat,pfSet) : new Set();
   // 收集所有「楼层」下标（有正文即可），从后往前保留最新 keepCount 条
   const floorIdx = [];
-  for (let i = 0; i < chat.length; i++) { const m = chat[i]; if (m && m.mes && String(m.mes).trim()) floorIdx.push(i); }
+  for (let i = 0; i < chat.length; i++) { const m = chat[i]; if (m && (!m.is_system || m.extra?.cd_hidden) && m.mes && String(m.mes).trim()) floorIdx.push(i); }
   const keepSet = {};
   for (let k = floorIdx.length - 1, nn = 0; k >= 0 && nn < keepCount; k--, nn++) keepSet[floorIdx[k]] = true;
   const toHide = [];
@@ -7279,14 +7279,14 @@ async function cdHideRecordedKeepNewest(keepCount) {
   for (let i = 0; i < chat.length; i++) {
     const m = chat[i];
     if (!m || !(m.mes && String(m.mes).trim())) continue;
-    if (keepSet[i]) { keepCountActual++; continue; }
+    if (m.is_system || keepSet[i]) { keepCountActual++; continue; }
     /* ★ FIX16：只认「真正处理过」的楼层（processedFloors）。
        旧写法 `(i <= lastFloor) || pfSet[i]` 会把中间没总结过的楼层也算成已记录，
        结果还没进档案就被隐藏功能藏掉了。lastFloor 是最高水位，不代表中间没有洞。 */
-    const rec = !!pfSet[i];
+    const rec = pfSet.has(i) || paired.has(i);
     if (rec && !cdIsHCHidden(m)) toHide.push(i);
   }
-  cdAddLog('info', '[隐藏·即时] 扫描', { chat条数: chat.length, lastFloor, processed数: Object.keys(pfSet).length, 保留: keepCountActual, 待隐藏已总结: toHide.length });
+  cdAddLog('info', '[隐藏·即时] 扫描', { chat条数: chat.length, lastFloor, processed数: pfSet.size, 保留: keepCountActual, 待隐藏已总结: toHide.length });
   if (!toHide.length) { cdAddLog('info', '[隐藏·即时] 没有可隐藏的已总结旧楼层'); toastr.info('没有可隐藏的已总结旧楼层(最新' + keepCount + '条已保留)'); return 0; }
   const res = await cdNativeHideSet(ctx, toHide, keepCount, 'cdHideRecordedKeepNewest');
   cdAddLog('info', '[隐藏·即时] 完成(原生 /hide)', { 隐藏: res.count, 模式: res.mode });
@@ -7307,8 +7307,8 @@ async function cdHideRecordedFloors() {
   let data = null;
   try { data = await cdGetData(); } catch (e) { cdAddLog('warn', '[隐藏·即时] 读数据失败 ' + (e && e.message)); data = { lastFloor: -1, processedFloors: [] }; }
   const lastFloor = (typeof data.lastFloor === 'number') ? data.lastFloor : -1;
-  const pfSet = {};
-  (Array.isArray(data.processedFloors) ? data.processedFloors : []).forEach(function (x) { pfSet[x] = true; });
+  const pfSet = new Set((Array.isArray(data.processedFloors) ? data.processedFloors : []).map(Number));
+  const paired = typeof cdGetSettings==='function' ? cdCollectedPrompts(chat,pfSet) : new Set();
   const toHide = [];
   for (let i = 0; i < chat.length; i++) {
     const m = chat[i];
@@ -7317,10 +7317,10 @@ async function cdHideRecordedFloors() {
     /* ★ FIX16：只认「真正处理过」的楼层（processedFloors）。
        旧写法 `(i <= lastFloor) || pfSet[i]` 会把中间没总结过的楼层也算成已记录，
        结果还没进档案就被隐藏功能藏掉了。lastFloor 是最高水位，不代表中间没有洞。 */
-    const rec = !!pfSet[i];
+    const rec = pfSet.has(i) || paired.has(i);
     if (rec && !cdIsHCHidden(m)) toHide.push(i);
   }
-  cdAddLog('info', '[隐藏·即时] 扫描', { chat条数: chat.length, lastFloor, processed数: Object.keys(pfSet).length, 已记录待隐藏: toHide.length });
+  cdAddLog('info', '[隐藏·即时] 扫描', { chat条数: chat.length, lastFloor, processed数: pfSet.size, 已记录待隐藏: toHide.length });
   if (!toHide.length) { cdAddLog('info', '[隐藏·即时] 没有已记录楼层可隐藏'); toastr.info('没有已记录(已写日记/补写)的旧楼层可隐藏'); return 0; }
   const res = await cdNativeHideSet(ctx, toHide, 0, 'cdHideRecordedFloors');
   cdAddLog('info', '[隐藏·即时] 完成(原生 /hide)', { 隐藏条数: res.count, 模式: res.mode });
@@ -17253,6 +17253,7 @@ async function cdRenderEgg() {
 
 /* ============================== 版本更新日志 ============================== */
 const CHANGELOG = [
+  {version:'v2.25.1',date:'2027-01-01',items:['修复采集模式下只隐藏角色回复、同轮用户发言仍留在上下文的问题。保留最近楼层、系统消息及未采集轮次。']},
   {version:'v2.25.0',date:'2027-01-01',items:[
     '重构首页、角色日记、剧情档案、状态关系、存档、楼层、手机和设置，适配窄屏导航与逐层返回。',
     '日记支持人物筛选、行内编辑和批量管理。取消独立内容管理页，保留各业务页编辑、数据管理和历史记录。',
@@ -31568,11 +31569,25 @@ function cd31Node(parent,tag,text){
 }
 let cd31Undo=null,cd31Busy=false
 const cd31Known=new WeakSet()
-function cd31Plan(chat,processed,n,mode,protect,selected){
+// Only collection replies carry summary tags. Pair their contiguous user prompts
+// for visibility only. Never advance processedFloors or bridge a missing reply.
+function cdCollectedPrompts(chat,processed){
+  const paired=new Set()
+  if(cdGetSettings().processMode!=='collect')return paired
+  let pending=[]
+  chat.forEach((m,i)=>{
+    if(!m||(m.is_system&&!m.extra?.cd_hidden)||!String(m.mes||'').trim()){pending=[];return}
+    if(m.is_user===true){pending.push(i);return}
+    if(processed.has(i))for(const id of pending)paired.add(id)
+    pending=[]
+  })
+  return paired
+}
+function cd31Plan(chat,processed,n,mode,protect,selected,paired=new Set()){
   const rows=[]
   chat.forEach((m,i)=>{
     if(!m||!String(m.mes||'').trim()||(m.is_system&&!m.extra?.cd_hidden))return
-    rows.push({i,m,hidden:cdIsHCHidden(m),recorded:processed.has(i)})
+    rows.push({i,m,hidden:cdIsHCHidden(m),recorded:processed.has(i),paired:paired.has(i)})
   })
   const changes=[]
   rows.forEach((row,j)=>{
@@ -31581,7 +31596,7 @@ function cd31Plan(chat,processed,n,mode,protect,selected){
     if(mode==='all'||(recent&&['only','recent'].includes(mode)))hide=false
     else if(mode==='only')hide=true
     else if(selected.has(row.i))hide=mode==='hide'
-    if(hide&&!row.recorded&&protect){if(mode==="only")hide=false;else return}
+    if(hide&&!row.recorded&&!row.paired&&protect){if(mode==="only")hide=false;else return}
     if(hide!==row.hidden)changes.push({...row,hide})
   })
   return {rows,changes}
@@ -31611,7 +31626,8 @@ async function cd31Floors(host){
   const list=cd31Node(box,'details')
   const summary=cd31Node(list,'summary','逐层与批量调整')
   const entries=cd31Node(list,'div');entries.className='cd31rows'
-  const plan=mode=>cd31Plan(chat,recorded,Math.max(1,Math.floor(+num.value||1)),mode,protect.checked,selected)
+  const paired=cdCollectedPrompts(chat,recorded)
+  const plan=mode=>cd31Plan(chat,recorded,Math.max(1,Math.floor(+num.value||1)),mode,protect.checked,selected,paired)
   function preview(){
     const p=plan('only')
     buttons.children[0].textContent='恢复最近 '+num.value+' 层'
@@ -31636,7 +31652,7 @@ async function cd31Floors(host){
       const row=cd31Node(entries,'div'),lab=cd31Node(row,'label')
       const c=cd31Node(lab,'input');c.type='checkbox';c.checked=selected.has(r.i)
       c.onchange=()=>c.checked?selected.add(r.i):selected.delete(r.i)
-      lab.append('#'+r.i+' '+(r.recorded?'':'未记录 · ')+String(r.m.mes).slice(0,46))
+      lab.append('#'+r.i+' '+(r.recorded?'':r.paired?'同轮 · ':'未记录 · ')+String(r.m.mes).slice(0,46))
       cd31Button(row,r.hidden?'恢复':'隐藏',()=>apply('one',[{...r,hide:!r.hidden}]))
     }
   }
@@ -31649,7 +31665,7 @@ async function cd31Floors(host){
       rows=cd31Undo.changes.map(r=>({...r,hide:r.hidden,hidden:r.hide}))
     }
     rows=rows||plan(mode).changes
-    if(mode==='one'&&rows[0].hide&&protect.checked&&!rows[0].recorded)throw Error('未记录消息受保护')
+    if(mode==='one'&&rows[0].hide&&protect.checked&&!rows[0].recorded&&!rows[0].paired)throw Error('未记录消息受保护')
     if(!rows.length)return toastr.info('没有可调整的消息')
     if(!protect.checked&&rows.some(r=>r.hide&&!r.recorded)&&!confirm('包含未记录消息，仍要隐藏？'))return
     cd31Busy=true

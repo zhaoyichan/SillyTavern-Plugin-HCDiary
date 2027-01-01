@@ -1,9 +1,9 @@
 # 📘 角色日记（HCDiary）· 开发中心文档
-v2.25.0 使用 src/v31 下的 paper.js、secondary.js 和 presentation.css 实现页面与抽屉。修改后执行 node build-v31.cjs，再执行 node build-v31.cjs --check 和 node --check index.js。运行入口仍为 index.js、style.css。
+v2.25.1 使用 src/v31 下的 paper.js、secondary.js 和 presentation.css 实现页面与抽屉。修改后执行 node build-v31.cjs，再执行 node build-v31.cjs --check 和 node --check index.js。运行入口仍为 index.js、style.css。
 
 > **本文档是后续所有维护/开发 HCDiary 插件的一站式总入口。新对话接手时，先读本文档。**
 > 最后更新：2027-01-01
-> 当前版本：v2.25.0（角色日记布局重构）
+> 当前版本：v2.25.1（采集模式同轮隐藏修复）
 
 ---
 
@@ -272,3 +272,6 @@ v2.25.0 使用 src/v31 下的 paper.js、secondary.js 和 presentation.css 实�
 
 ## 2027-01-01 v2.24.0 更新
 - 按用户要求上传可拉取版本；旧稳定版本 v2.23.3 保留。此版本仍属测试更新，双宿主真实存档、真机及模型未完全验收，更新前导出备份。
+
+## v2.25.1 楼层可见性
+采集只登记命中摘要的消息。cdCollectedPrompts 在采集模式下临时匹配已登记回复之前连续的用户消息，遇到系统、空消息或其他回复即断开。可见性匹配不写入 processedFloors。设置即时隐藏与自动采集仍分别按 autoHideKeep 和 memoryOffset 保留最新楼层。首页与楼层页使用当前输入的 N，逐条和多选操作只作用于指定楼层。恢复只针对插件隐藏标记。升级前已有遗漏可重新执行隐藏，无需重新采集。

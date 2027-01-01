@@ -19,11 +19,25 @@ function cd31Node(parent,tag,text){
 }
 let cd31Undo=null,cd31Busy=false
 const cd31Known=new WeakSet()
-function cd31Plan(chat,processed,n,mode,protect,selected){
+// Only collection replies carry summary tags. Pair their contiguous user prompts
+// for visibility only. Never advance processedFloors or bridge a missing reply.
+function cdCollectedPrompts(chat,processed){
+  const paired=new Set()
+  if(cdGetSettings().processMode!=='collect')return paired
+  let pending=[]
+  chat.forEach((m,i)=>{
+    if(!m||(m.is_system&&!m.extra?.cd_hidden)||!String(m.mes||'').trim()){pending=[];return}
+    if(m.is_user===true){pending.push(i);return}
+    if(processed.has(i))for(const id of pending)paired.add(id)
+    pending=[]
+  })
+  return paired
+}
+function cd31Plan(chat,processed,n,mode,protect,selected,paired=new Set()){
   const rows=[]
   chat.forEach((m,i)=>{
     if(!m||!String(m.mes||'').trim()||(m.is_system&&!m.extra?.cd_hidden))return
-    rows.push({i,m,hidden:cdIsHCHidden(m),recorded:processed.has(i)})
+    rows.push({i,m,hidden:cdIsHCHidden(m),recorded:processed.has(i),paired:paired.has(i)})
   })
   const changes=[]
   rows.forEach((row,j)=>{
@@ -32,7 +46,7 @@ function cd31Plan(chat,processed,n,mode,protect,selected){
     if(mode==='all'||(recent&&['only','recent'].includes(mode)))hide=false
     else if(mode==='only')hide=true
     else if(selected.has(row.i))hide=mode==='hide'
-    if(hide&&!row.recorded&&protect){if(mode==="only")hide=false;else return}
+    if(hide&&!row.recorded&&!row.paired&&protect){if(mode==="only")hide=false;else return}
     if(hide!==row.hidden)changes.push({...row,hide})
   })
   return {rows,changes}
@@ -62,7 +76,8 @@ async function cd31Floors(host){
   const list=cd31Node(box,'details')
   const summary=cd31Node(list,'summary','逐层与批量调整')
   const entries=cd31Node(list,'div');entries.className='cd31rows'
-  const plan=mode=>cd31Plan(chat,recorded,Math.max(1,Math.floor(+num.value||1)),mode,protect.checked,selected)
+  const paired=cdCollectedPrompts(chat,recorded)
+  const plan=mode=>cd31Plan(chat,recorded,Math.max(1,Math.floor(+num.value||1)),mode,protect.checked,selected,paired)
   function preview(){
     const p=plan('only')
     buttons.children[0].textContent='恢复最近 '+num.value+' 层'
@@ -87,7 +102,7 @@ async function cd31Floors(host){
       const row=cd31Node(entries,'div'),lab=cd31Node(row,'label')
       const c=cd31Node(lab,'input');c.type='checkbox';c.checked=selected.has(r.i)
       c.onchange=()=>c.checked?selected.add(r.i):selected.delete(r.i)
-      lab.append('#'+r.i+' '+(r.recorded?'':'未记录 · ')+String(r.m.mes).slice(0,46))
+      lab.append('#'+r.i+' '+(r.recorded?'':r.paired?'同轮 · ':'未记录 · ')+String(r.m.mes).slice(0,46))
       cd31Button(row,r.hidden?'恢复':'隐藏',()=>apply('one',[{...r,hide:!r.hidden}]))
     }
   }
@@ -100,7 +115,7 @@ async function cd31Floors(host){
       rows=cd31Undo.changes.map(r=>({...r,hide:r.hidden,hidden:r.hide}))
     }
     rows=rows||plan(mode).changes
-    if(mode==='one'&&rows[0].hide&&protect.checked&&!rows[0].recorded)throw Error('未记录消息受保护')
+    if(mode==='one'&&rows[0].hide&&protect.checked&&!rows[0].recorded&&!rows[0].paired)throw Error('未记录消息受保护')
     if(!rows.length)return toastr.info('没有可调整的消息')
     if(!protect.checked&&rows.some(r=>r.hide&&!r.recorded)&&!confirm('包含未记录消息，仍要隐藏？'))return
     cd31Busy=true
