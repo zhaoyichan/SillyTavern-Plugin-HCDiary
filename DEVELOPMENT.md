@@ -1,5 +1,5 @@
 # 📘 角色日记（HCDiary）· 开发中心文档
-v2.25.2 使用 src/v31 下的 paper.js、secondary.js 和 presentation.css 实现页面与抽屉。首次构建先执行 npm ci --prefix tools/css --ignore-scripts。修改后执行 node build-v31.cjs，再执行 node build-v31.cjs --check 和 node --check index.js。运行入口仍为 index.js、style.css。
+v2.25.3 使用 src/v31 下的 paper.js、secondary.js 和 presentation.css 实现页面与抽屉。首次构建先执行 npm ci --prefix tools/css --ignore-scripts。修改后执行 node build-v31.cjs，再执行 node build-v31.cjs --check 和 node --check index.js。运行入口仍为 index.js、style.css。
 
 > **本文档是后续所有维护/开发 HCDiary 插件的一站式总入口。新对话接手时，先读本文档。**
 > 最后更新：2027-01-01
@@ -282,3 +282,7 @@ v2.25.2 使用 src/v31 下的 paper.js、secondary.js 和 presentation.css 实�
 summaryLayout 默认 archive。history 只作用于发给 CHAT_COMPLETION_PROMPT_READY 的消息数组。src/v31/history.js 按当前会话 processedFloors、原标签和主线段落精确匹配。被隐藏的消息只发送摘要，按 user 或 assistant 身份排在下一条仍可唯一识别的可见消息之前。恢复原楼层且请求中仍有完整原文时不再额外发送该段。多义、编辑过、已压缩、上下文裁减后无锚点的段落留在集中档案。未创建跨会话索引。仅改设置不会重写历史。向量模式不走历史投影。
 
 回滚时先备份，恢复 v2.25.1 的完整插件目录并重启，不清理存档。
+
+### v2.25.3
+host.js 接入宿主设置队列，按表单差异提交，失败保留内存并提示重试。宿主 debounce 无返回值时无法确认物理写盘。楼层数量、保护和显示偏好为全局设置，隐藏标识随聊天保存。design-core.js 的统计和操作共用计划。
+offline.js 只解析项目安装包。上游 ST 和 TT 没有已验证的扩展 ZIP 事务接口。可选 hcDiaryOfflineUpdater 合约要求宿主独立验证可信摘要、备份并暂存、跨重载提交及失败或崩溃回滚。不要用 Git 安装路由处理本地文件。

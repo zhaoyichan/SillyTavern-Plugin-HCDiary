@@ -36,8 +36,8 @@ function cdCollectedPrompts(chat,processed){
 function cd31Plan(chat,processed,n,mode,protect,selected,paired=new Set()){
   const rows=[]
   chat.forEach((m,i)=>{
-    if(!m||!String(m.mes||'').trim()||(m.is_system&&!m.extra?.cd_hidden))return
-    rows.push({i,m,hidden:cdIsHCHidden(m),recorded:processed.has(i),paired:paired.has(i)})
+    if(!m||!String(m.mes||'').trim()||(m.is_system&&!m.extra?.cd_hidden)||m.role==='tool'||m.extra?.tool_invocations||m.tool_calls)return
+    rows.push({i,m,hidden:!!m.is_system&&cdIsHCHidden(m),recorded:processed.has(i),paired:paired.has(i)})
   })
   const changes=[]
   rows.forEach((row,j)=>{
@@ -45,8 +45,8 @@ function cd31Plan(chat,processed,n,mode,protect,selected,paired=new Set()){
     let hide=row.hidden
     if(mode==='all'||(recent&&['only','recent'].includes(mode)))hide=false
     else if(mode==='only')hide=true
-    else if(selected.has(row.i))hide=mode==='hide'
-    if(hide&&!row.recorded&&!row.paired&&protect){if(mode==="only")hide=false;else return}
+    else if(['hide','show'].includes(mode)&&selected.has(row.i))hide=mode==='hide'
+    if(hide&&!row.recorded&&!row.paired&&protect)return
     if(hide!==row.hidden)changes.push({...row,hide})
   })
   return {rows,changes}
@@ -65,11 +65,11 @@ async function cd31Floors(host){
   }
   const heading=cd31Node(box,'strong','聊天上下文')
   const bar=cd31Node(box,'div'),num=cd31Node(bar,'input')
-  num.type='number';num.min=1;num.value=25;num.style.width='72px'
+  num.type='number';num.min=1;num.value=cdGetSettings().floorKeep??25;num.id='cd-floor-keep';num.style.width='72px'
   const label=cd31Node(box,'label','保护未记录消息 ')
-  const protect=cd31Node(label,'input');protect.type='checkbox';protect.checked=true
+  const protect=cd31Node(label,'input');protect.type='checkbox';protect.checked=cdGetSettings().floorProtect??true;protect.id='cd-floor-protect'
   const info=cd31Node(box,'small')
-  for(const n of [5,10,25,50])cd31Button(bar,String(n),()=>{num.value=n;preview()})
+  for(const n of [5,10,25,50])cd31Button(bar,String(n),()=>{num.value=n;persist()})
   const strip=cd31Node(box,'div');strip.className='strip31'
   cd31Node(box,'small','绿色 已记录 · 琥珀 未记录 · 灰色 隐藏 · 色条显示最近 100 层')
   const buttons=cd31Node(box,'div')
@@ -78,31 +78,40 @@ async function cd31Floors(host){
   const entries=cd31Node(list,'div');entries.className='cd31rows'
   const paired=cdCollectedPrompts(chat,recorded)
   const plan=mode=>cd31Plan(chat,recorded,Math.max(1,Math.floor(+num.value||1)),mode,protect.checked,selected,paired)
-  function preview(){
-    const p=plan('only')
-    buttons.children[0].textContent='恢复最近 '+num.value+' 层'
-    buttons.children[1].textContent='只保留最近 '+num.value+' 层'
-    heading.textContent='聊天楼层可见性 · '+p.rows.filter(r=>!r.hidden).length+' / '+p.rows.length+' 层可见'
-    info.textContent='只保留将恢复 '+p.changes.filter(r=>!r.hide).length+' 层、隐藏 '+p.changes.filter(r=>r.hide).length+' 层。仅本次聊天。'
+  const receipt=cd31Node(box,'small');receipt.setAttribute('role','status')
+  const reveal=cd31Node(box,'label','显示已排除的聊天正文（仅供查看） ')
+  const show=cd31Node(reveal,'input');show.type='checkbox';show.checked=cdGetSettings().floorShowHidden??false
+  show.onchange=()=>{cdSaveSettings({floorShowHidden:show.checked,autoHideMode:show.checked?'b':'a'});cdReapplyHiddenFloors()}
+  function persist(){
+    if(num.value&&Number.isSafeInteger(+num.value)&&+num.value>0)cdSaveSettings({floorKeep:+num.value})
+    render()
   }
   function render(){
-    preview();entries.replaceChildren();strip.replaceChildren()
-    if(compact){
-      const rows=plan('recent').rows,vis=rows.filter(r=>!r.hidden).length
-      legend.textContent='● 可见 '+vis+'　 ● 未记录 '+rows.filter(r=>!r.recorded).length+'　 隐藏 '+(rows.length-vis)+'　 已记录 '+rows.filter(r=>r.recorded).length
-      buttons.lastElementChild.hidden=cd31Undo?.identity!==identity
-    }
-    for(const r of plan('recent').rows.slice(-100)){
+    const p=plan('only'),rows=p.rows,vis=rows.filter(r=>!r.hidden).length,n=+num.value
+    const kept=rows.slice(0,Math.max(0,rows.length-n)).filter(r=>!r.hidden&&!r.paired&&!r.recorded&&protect.checked).length
+    const excluded=chat.length-rows.length
+    const delta=p.changes.filter(r=>r.hide).length
+    buttons.children[0].textContent='恢复最近 '+num.value+' 层'
+    buttons.children[1].textContent='只保留最近 '+num.value+' 层'
+    heading.textContent='聊天楼层可见性 · '+vis+' / '+rows.length+' 层可见'
+    legend.textContent='可见 '+vis+' · 隐藏 '+(rows.length-vis)+' · 已记录 '+rows.filter(r=>r.recorded).length+' · 未记录 '+rows.filter(r=>!r.recorded).length
+    info.textContent=num.value&&Number.isSafeInteger(n)&&n>0?
+      '按用户与角色消息合计。预计隐藏 '+delta+'、恢复 '+(p.changes.length-delta)+'，剩余 '+(vis+p.changes.length-2*delta)+' 层。'+
+      (kept?'另保留 '+kept+' 条未记录消息（含普通发言，非重要标记）。':'')+
+      (excluded?'系统、工具或空行 '+excluded+' 条不参与。':''):'请输入正整数'
+    entries.replaceChildren();strip.replaceChildren()
+    buttons.lastElementChild.hidden=cd31Undo?.identity!==identity
+    for(const r of rows){
       const chip=cd31Button(strip,'',()=>apply('one',[{...r,hide:!r.hidden}]))
       chip.title='#'+r.i+' '+(r.hidden?'恢复':'隐藏');chip.setAttribute('aria-label',chip.title)
       chip.className=r.hidden?'off':r.recorded?'on':'pin'
     }
     if(!list.open)return
-    for(const r of plan('recent').rows.reverse()){
+    for(const r of rows.slice().reverse()){
       const row=cd31Node(entries,'div'),lab=cd31Node(row,'label')
       const c=cd31Node(lab,'input');c.type='checkbox';c.checked=selected.has(r.i)
       c.onchange=()=>c.checked?selected.add(r.i):selected.delete(r.i)
-      lab.append('#'+r.i+' '+(r.recorded?'':r.paired?'同轮 · ':'未记录 · ')+String(r.m.mes).slice(0,46))
+      lab.append('#'+r.i+(r.hidden?' 已排除 · ':' 可见 · ')+(r.recorded?'':r.paired?'同轮 · ':'未记录 · ')+String(r.m.mes).slice(0,46))
       cd31Button(row,r.hidden?'恢复':'隐藏',()=>apply('one',[{...r,hide:!r.hidden}]))
     }
   }
@@ -116,9 +125,9 @@ async function cd31Floors(host){
     }
     rows=rows||plan(mode).changes
     if(mode==='one'&&rows[0].hide&&protect.checked&&!rows[0].recorded&&!rows[0].paired)throw Error('未记录消息受保护')
-    if(!rows.length)return toastr.info('没有可调整的消息')
-    if(!protect.checked&&rows.some(r=>r.hide&&!r.recorded)&&!confirm('包含未记录消息，仍要隐藏？'))return
-    cd31Busy=true
+    if(!rows.length){render();receipt.textContent='状态未变，当前可见 '+plan('only').rows.filter(r=>!r.hidden).length+' 层';return}
+    if(!['only','undo'].includes(mode)&&!protect.checked&&rows.some(r=>r.hide&&!r.recorded)&&!confirm('包含未记录消息，仍要隐藏？'))return
+    cd31Busy=true;receipt.textContent='正在核对宿主状态…'
     const undo={identity,changes:[]}
     try{
       for(const hide of [false,true]){
@@ -133,7 +142,12 @@ async function cd31Floors(host){
       }
       const save=ctx.saveChat||ctx.saveChatConditional
       if(!save||await save.call(ctx)===false)throw Error('未能确认聊天已保存')
+      check()
       selected.clear()
+      const left=plan('only').rows.filter(r=>!r.hidden).length
+      receipt.textContent='已隐藏 '+rows.filter(r=>r.hide).length+'、恢复 '+rows.filter(r=>!r.hide).length+'，当前可见 '+left+' 层。已向宿主提交保存。'
+      cdReapplyHiddenFloors()
+    }catch(e){receipt.textContent='未确认保存，请检查后重试。';throw e
     }finally{
       if(undo.changes.length)cd31Undo=mode==='undo'?null:undo
       cd31Busy=false;render()
@@ -147,7 +161,7 @@ async function cd31Floors(host){
   const legend=strip.nextElementSibling
   box.prepend(hd,strip,legend,bar,label,info,buttons)
   list.ontoggle=render
-  num.oninput=protect.onchange=preview
+  num.oninput=persist;protect.onchange=()=>{cdSaveSettings({floorProtect:protect.checked});render()}
   for(const [key,name] of Object.entries({recent:'恢复最近 N 层',only:'只保留最近 N 层',all:'全部恢复',undo:'撤销',show:'恢复勾选',hide:'隐藏勾选'}))
     cd31Button(buttons,name,()=>apply(key))
   buttons.children[1].className='btn pri'
@@ -158,14 +172,15 @@ async function cd31Floors(host){
     wrap.append('最近',num,'层')
     box.insertBefore(controls,list)
     const extra=cd31Node(list,'div')
-    extra.append(bar,label,info)
+    extra.append(bar,reveal)
+    controls.before(label,info)
     list.insertBefore(extra,entries)
     controls.append(buttons);buttons.style.display='contents';num.style.width='46px'
     buttons.children[0].className='btn sm sage'
     const advanced=cd31Node(extra,'div')
     advanced.append(buttons.children[2],buttons.children[4],buttons.children[5])
     summary.textContent='批量、保护与更多选项'
-    const desc=cd31Node(hd,'p','点击色块可单独切换。「只保留最近 N 层」会恢复最近 N 层并隐藏更早非保护消息。')
+    const desc=cd31Node(hd,'p','灰色已排除正文，绿色已记录，棕色未记录。点色块单独调整。')
     desc.className='card-sub'
     const title=cd31Node(hd,'div');title.append(heading,desc);hd.prepend(title)
   }
