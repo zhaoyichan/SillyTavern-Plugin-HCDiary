@@ -20,6 +20,97 @@ function cd31SectionNav(host, groups, options={}) {
   host.insertBefore(nav,options.before||host.firstChild);
   return nav;
 }
+// Named interface presets use the existing extension settings store. The active
+// endpoint stays in the original source/endpoints fields consumed by the API.
+function cdPaperApiPresets(api,sourceBody,grid) {
+ const el=cdPaperEl, act=cdPaperAction;
+ const sources=['tavern','openai','claude','gemini'];
+ const sourceNames={tavern:'酒馆直连',openai:'OpenAI',claude:'Claude',gemini:'Gemini'};
+ const current=()=>{
+  const s=cdGetSettings(), source=sources.includes(s.source)?s.source:'tavern';
+  const ep=source==='tavern'?{}:(s.endpoints?.[source]||{});
+  return {id:'',name:'当前接口（'+sourceNames[source]+'）',group:'默认',source,url:ep.url||'',model:ep.model||'',key:ep.key||''};
+ };
+ const list=()=>Array.isArray(cdGetSettings().paperApiPresets)?cdGetSettings().paperApiPresets.filter(x=>x&&typeof x.id==='string'&&sources.includes(x.source)):[];
+ const active=()=>list().find(x=>x.id===cdGetSettings().paperApiPresetId)||current();
+ const capture=()=>{
+  const source=sources.includes(window._cdEditSource)?window._cdEditSource:current().source;
+  const v=id=>api.querySelector('#cd-s-'+id)?.value||'';
+  return {...active(),source,url:source==='tavern'?'':v('url'),model:source==='tavern'?'':v('model'),key:source==='tavern'?'':v('key')};
+ };
+ const save=(entry,select=true)=>{
+  const items=list().filter(x=>x.id!==entry.id);
+  items.push(entry);
+  return cdSaveSettings({paperApiPresets:items,paperApiPresetId:select?entry.id:cdGetSettings().paperApiPresetId});
+ };
+ const id=()=>globalThis.crypto?.randomUUID?.()||('preset-'+Date.now()+'-'+Math.random().toString(36).slice(2));
+ const row=el(api,'div','paperPresetHeader'), groupBadge=el(row,'span','pill sage');
+ const title=api.querySelector('h3');title.textContent='当前接口预设';
+ title.after(row);
+ el(row,'span','card-sub','按分组保存接口，选择后直接生效。');
+ const chips=el(api,'div','chip-group paperPresetChips');
+ row.after(chips);
+ const names=el(api,'div','grid-2 paperEndpoint paperPresetNames');chips.after(names);
+ const nLabel=el(names,'label','','预设名称'), name=el(nLabel,'input','paperInput');name.setAttribute('aria-label','预设名称');
+ const gLabel=el(names,'label','','分组标签'), group=el(gLabel,'input','paperInput');group.setAttribute('aria-label','分组标签');
+ const follow=el(api,'div','paperTavernCurrent');
+ const fl=el(follow,'div','paperEndpoint');el(fl,'label','','接口地址 (Endpoint)');el(fl,'div','paperPresetReadOnly','跟随酒馆当前连接');el(fl,'label','','模型名称 (Model)');el(fl,'div','paperPresetReadOnly','跟随酒馆当前模型');
+ sourceBody.before(follow);
+ const syncSource=()=>{follow.hidden=window._cdEditSource!=='tavern';};
+ const holder=el(api,'div','toolbar paperPresetActions');
+ const cssSource=api.querySelector('.paperSources');if(cssSource)names.after(cssSource);
+ const named=()=>({...capture(),name:name.value.trim()||'未命名预设',group:group.value.trim()||'默认'});
+ const refresh=()=>{
+  const a=active();
+  name.value=a.name;group.value=a.group;groupBadge.textContent=a.group;syncSource();
+  chips.replaceChildren();
+  const entries=a.id?list():[a,...list()];
+  for(const item of entries){
+   const b=act(chips,'['+item.group+'] '+item.name,async()=>{
+    if(item.id===active().id)return;
+    const settings=cdGetSettings(), endpoints={...(settings.endpoints||{})};
+    if(item.source!=='tavern')endpoints[item.source]={url:item.url||'',model:item.model||'',key:item.key||''};
+    await cdSaveSettings({paperApiPresetId:item.id,source:item.source,endpoints});
+    cdRenderSettings();
+   },'chip');
+   b.classList.toggle('on',a.id===item.id);b.setAttribute('aria-pressed',String(a.id===item.id));
+  }
+  remove.hidden=!a.id;
+ };
+ const add=act(row,'＋ 存为新预设',async()=>{
+  const a=named(), result=await cdPaperForm('新的接口预设','保存当前配置，不会发起模型请求。',[['预设名称',a.name],['分组标签',a.group]],'保存');
+  if(!result||!api.isConnected)return;
+  await save({...a,id:id(),name:result[0].trim()||'未命名预设',group:result[1].trim()||'默认'});
+  refresh();
+ },'btn sm pri');
+ const persistName=async()=>{
+  const a=named();if(!a.id)a.id=id();await save(a);if(api.isConnected)refresh();
+ };
+ const persistTyping=()=>{
+  const a=named();if(!a.id)a.id=id();save(a);groupBadge.textContent=a.group;
+  const chip=chips.querySelector('[aria-pressed=true]');if(chip)chip.textContent='['+a.group+'] '+a.name;
+ };
+ name.addEventListener('input',persistTyping);group.addEventListener('input',persistTyping);
+ name.addEventListener('change',persistName);group.addEventListener('change',persistName);
+ act(holder,'保存当前预设',persistName,'btn sm pri');
+ act(holder,'测试连接',async()=>cdTestApiProbe(),'btn sm');
+ const remove=act(holder,'删除预设',async()=>{
+  const a=active();if(!a.id||!(await cdPaperConfirm('删除此预设？当前接口仍保持不变。'))||!api.isConnected)return;
+  await cdSaveSettings({paperApiPresets:list().filter(x=>x.id!==a.id),paperApiPresetId:''});refresh();
+ },'btn sm danger');
+ // Keep active named entry in sync with the original endpoint form. Do not
+ // create presets automatically or touch credentials on merely opening settings.
+ const syncEndpoint=ev=>{
+  if(!['cd-s-url','cd-s-model','cd-s-key'].includes(ev.target.id))return;
+  const a=active();if(a.id)save({...capture(),name:a.name,group:a.group});
+ };
+ api.addEventListener('input',syncEndpoint);api.addEventListener('change',syncEndpoint);
+ api.addEventListener('click',ev=>{
+  if(!ev.target.closest('.cd-s-src-btn'))return;
+  setTimeout(()=>{if(!api.isConnected)return;syncSource();const a=active();if(a.id)save({...capture(),name:a.name,group:a.group});else refresh()},0);
+ });
+ refresh();
+}
 function cd31SettingsNav(){
  const p=document.getElementById('cd-settings-panel')
  if(!p||p.querySelector('.cd31sections'))return
@@ -43,10 +134,11 @@ function cd31SettingsNav(){
   label.append(input);row.remove()
  }
  sourceBody.prepend(grid)
+ cdPaperApiPresets(api,sourceBody,grid)
  const extra=el(advanced,'details','paperAdvanced')
  el(extra,'summary','','过滤与高级处理')
  for(const block of [...advanced.children])if(![api,extra].includes(block)&&!block.matches('.cds-sec-head'))extra.append(block)
- advanced.querySelector('.cds-gtitle').textContent='模型接口与来源'
+ advanced.querySelector('.cds-gtitle').textContent='模型接口与分组预设'
  advanced.querySelector('.cds-gsub')?.remove()
  const mode=p.querySelector('#cd-s-process-mode'),diary=p.querySelector('#cd-s-diary')
  const picker=el(collect,'div','paperModes')

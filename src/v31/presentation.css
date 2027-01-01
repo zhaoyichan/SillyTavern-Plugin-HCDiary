@@ -792,3 +792,81 @@ button.list-row:hover { background: var(--bg-subtle); }
 #cd-modal-root .paperTableForm input:not([type=checkbox],[type=radio],[type=number]){width:100%}
 #cd-modal-root .paperRoster{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px}
 #cd-modal-root .paperRoster .toolbar{justify-content:space-between}
+
+/* Paper layout: actual preset controls and maintenance operations, no mirrored fields. */
+#cd-modal-root#cd-modal-root .paperPresetHeader{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+#cd-modal-root#cd-modal-root .paperPresetHeader .card-sub{flex:1 1 140px;margin:0}
+#cd-modal-root#cd-modal-root .paperPresetChips{margin:10px 0;gap:7px}
+#cd-modal-root#cd-modal-root .paperPresetChips .chip{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#cd-modal-root#cd-modal-root .paperPresetNames{gap:10px;margin:10px 0}
+#cd-modal-root#cd-modal-root .paperPresetActions{margin:12px 0 4px}
+#cd-modal-root#cd-modal-root .paperPresetActions [hidden]{display:none!important}
+#cd-modal-root#cd-modal-root .paperMaintenanceImport,#cd-modal-root#cd-modal-root .paperDiagnostics{border-top:1px solid var(--line);padding-top:10px;margin-top:10px;color:var(--ink-2)}
+#cd-modal-root#cd-modal-root .paperMaintenanceImport summary,#cd-modal-root#cd-modal-root .paperDiagnostics summary{cursor:pointer;font-size:13px;padding:4px 0}
+#cd-modal-root#cd-modal-root .paperMaintenanceImport .btn{margin:5px 5px 0 0}
+#cd-modal-root#cd-modal-root .paperLogs>.card-hd{align-items:center}
+#cd-modal-root#cd-modal-root .paperLogs .cd-logv-chip{border-radius:8px;background:var(--bg-subtle)!important;border:0;color:var(--ink-2)!important;min-height:30px}
+#cd-modal-root#cd-modal-root .paperLogs .cd-logv-chip.on{background:var(--bg-surface)!important;box-shadow:0 1px 3px #0002;color:var(--ink)!important}
+#cd-modal-root#cd-modal-root .paperLogs .cd-logv-card{box-shadow:none;background:var(--bg-subtle);border:1px solid var(--line);border-radius:12px}
+#cd-modal-root #cd-forum-overlay .cf-editor-mask .cf-editor{max-height:calc(100% - 24px);overflow:auto;overscroll-behavior:contain}
+#cd-modal-root #cd-forum-overlay .cf-editor .ed-t{order:-3;font-size:18px!important;line-height:1.4;margin:0 0 8px;color:var(--ink)!important}
+#cd-modal-root #cd-forum-overlay .cf-editor .ed-lbl{font-size:12px!important;color:var(--ink-2)!important}
+#cd-modal-root #cd-forum-overlay .cf-editor .ed-row{gap:10px;line-height:1.5;min-height:36px}
+#cd-modal-root #cd-forum-overlay #cfEditPickPic{background:var(--bg-subtle)!important;color:var(--ink)!important;border-color:var(--line)!important}
+#cd-tg-dlg.paperTheatreEditor .cd-tg-box{box-sizing:border-box;width:min(400px,94vw);max-width:100%;max-height:82vh;overflow:auto;background:#fff;color:#1c1c1a;padding:20px;border-radius:18px;border:1px solid #deded8;font-family:system-ui,sans-serif}
+#cd-tg-dlg.paperTheatreEditor .cd-tg-box input,#cd-tg-dlg.paperTheatreEditor .cd-tg-box textarea{width:100%;box-sizing:border-box;background:#f0f0ec;color:#1c1c1a;border:1px solid #deded8;border-radius:10px;font:15px/1.55 system-ui,sans-serif;padding:10px 12px}
+#cd-tg-dlg.paperTheatreEditor .cd-tg-box textarea{min-height:140px;resize:vertical}
+#cd-tg-dlg.paperTheatreEditor .cd-tg-mbtn{background:#f0f0ec;color:#1c1c1a;border-radius:10px;padding:10px 14px;min-height:36px}
+#cd-tg-dlg.paperTheatreEditor .cd-tg-mbtn.primary{background:#1c1c1a;color:#fff}
+#cd-modal-root#cd-modal-root .cd-tg-setcard{background:var(--bg-surface)!important;color:var(--ink)!important;border:1px solid var(--line)!important;border-radius:14px!important;padding:16px!important}
+#cd-modal-root#cd-modal-root .cd-tg-setcard .cd-tg-schint{font:12px/1.5 system-ui,sans-serif;color:var(--ink-3)!important}
+#cd-modal-root#cd-modal-root .cd-tg-setcard .cd-tg-tag{background:var(--bg-subtle)!important;border:0!important;color:var(--ink)!important}
+#cd-modal-root#cd-modal-root .cd-tg-setcard .cd-tg-tag.cd-tg-cur{background:var(--ink)!important;color:var(--bg-surface)!important}
+@media(max-width:640px){#cd-modal-root#cd-modal-root .paperPresetNames,#cd-modal-root#cd-modal-root .paperEndpoint{grid-template-columns:minmax(0,1fr)}#cd-modal-root#cd-modal-root .paperModes .btn{flex-basis:100%}}
+#cd-modal-root#cd-modal-root .paperTheatreLibrary{padding:16px;background:var(--bg-surface)!important}
+#cd-modal-root#cd-modal-root .paperTheatreLibrary>.toolbar{flex-wrap:wrap;margin:8px 0 10px}
+#cd-modal-root#cd-modal-root .paperTheatreLibrary>.toolbar select{min-width:120px;max-width:100%;width:auto}
+#cd-modal-root#cd-modal-root .paperTheatreRow{align-items:flex-start;gap:8px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#cd-modal-root#cd-modal-root .paperTheatreRow .row-main{min-width:0;flex:1 1 160px}
+#cd-modal-root#cd-modal-root .paperTheatreRow .row-title{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#cd-modal-root#cd-modal-root .paperTheatreRow .row-sub{overflow-wrap:anywhere;line-height:1.5;max-height:8em;overflow:auto}
+#cd-modal-root#cd-modal-root .paperTheatreActions{margin:0;gap:5px;justify-content:flex-end}
+/* The host panel itself may occupy the highest stacking context. Keep the
+   editor inside it and above its theatre content rather than beneath it. */
+#cd-modal-root>#cd-tg-dlg.paperTheatreEditor{position:absolute!important;inset:0!important;z-index:2147483647!important;pointer-events:auto!important;padding:12px!important;align-items:center;justify-content:center;box-sizing:border-box;border-radius:inherit}
+#cd-modal-root>#cd-tg-dlg.paperTheatreEditor.on{display:flex!important}
+#cd-modal-root>#cd-tg-dlg.paperTheatreEditor:not(.on){display:none!important}
+#cd-modal-root#cd-modal-root .paperPresetChips .chip{border:0;background:var(--bg-subtle);color:var(--ink-2);font:13px/1.35 system-ui,sans-serif;padding:8px 12px;border-radius:999px}
+#cd-modal-root#cd-modal-root .paperPresetChips .chip.on,#cd-modal-root#cd-modal-root .paperSources .cd-s-src-btn[aria-pressed=true]{background:var(--ink)!important;color:var(--bg-surface)!important;border-color:var(--ink)!important}
+#cd-modal-root#cd-modal-root .paperTavernCurrent[hidden]{display:none!important}
+#cd-modal-root#cd-modal-root .paperPresetReadOnly{padding:10px 12px;margin:4px 0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg-subtle);color:var(--ink)}
+#cd-modal-root#cd-modal-root .paperSystem .toolbar,#cd-modal-root#cd-modal-root .paperTheatreActions,#cd-modal-root#cd-modal-root .paperTheatreLibrary>.toolbar{border:0!important;box-shadow:none!important;padding:0!important;background:none!important}
+#cd-modal-root#cd-modal-root .paperLogs .card-hd .btn{width:auto!important;margin:0!important}
+.paperPostEditor .paperPostEditorTitle{font:650 18px/1.4 system-ui,sans-serif!important;color:#1c1c1a!important;margin:0 0 6px!important}
+.paperPostEditor label{font:12px/1.5 system-ui,sans-serif!important;color:#575752!important}
+.paperPostEditor .paperPostPick{flex-wrap:wrap;gap:8px}
+.paperPostEditor textarea{min-height:112px!important}
+.paperPostEditor input[type=checkbox]{accent-color:#3d6b57!important;width:18px!important;height:18px!important}
+/* Instant persistence is primary; manual retry remains at the end, not
+   covering fields in the mobile scroll viewport. */
+#cd-modal-root#cd-modal-root #cd-settings-panel .cds-action{position:static!important;box-shadow:none!important;background:transparent!important;border-top:1px solid var(--line)}
+#cd-modal-root#cd-modal-root .paperForumManagement{padding:0 0 12px!important}
+#cd-modal-root#cd-modal-root .paperForumManagement .list-group{background:var(--bg-surface)!important;border:1px solid var(--line);border-radius:14px}
+#cd-modal-root#cd-modal-root .paperForumManagement .list-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px}
+#cd-modal-root#cd-modal-root .paperForumManagement .row-title{font-size:14px;color:var(--ink);font-weight:650}
+#cd-modal-root#cd-modal-root .paperForumManagement .row-sub{font-size:12px;color:var(--ink-3)}
+#cd-modal-root#cd-modal-root .paperForumManagement .sw{flex-shrink:0}
+#cd-modal-root#cd-modal-root .paperForumManageMore{margin:12px 0;color:var(--ink-2)}
+#cd-modal-root#cd-modal-root .paperForumManageMore summary{cursor:pointer;padding:8px 0}
+#cd-modal-root#cd-modal-root .paperForumManageMore .btn{margin-inline-end:6px;margin-bottom:6px}
+#cd-modal-root#cd-modal-root .paperMangaCard{margin:12px;background:var(--bg-surface)!important;padding:16px}
+#cd-modal-root#cd-modal-root .paperMangaCard #mgText{min-height:92px;margin:10px 0!important;font:14px/1.55 system-ui,sans-serif!important;color:var(--ink)!important;background:var(--bg-subtle)!important;border:1px solid var(--line)!important}
+#cd-modal-root#cd-modal-root .paperMangaCard .toolbar{display:flex;gap:7px;flex-wrap:wrap;border:0!important;background:none!important;padding:0!important;box-shadow:none!important}
+#cd-modal-root#cd-modal-root .paperMangaCard #mgStyle{width:auto!important;max-width:100%;flex:1 1 135px}
+#cd-modal-root#cd-modal-root .paperMangaCard #mgGo,#cd-modal-root#cd-modal-root .paperMangaCard #mgRefPick{flex:none!important;width:auto!important;margin:0!important;padding:8px 12px!important}
+#cd-modal-root#cd-modal-root .paperMangaCard #mgGo{background:var(--ink)!important;color:var(--bg-surface)!important}
+#cd-modal-root#cd-modal-root .paperMangaAdvanced{margin:12px 0 0;border-top:1px solid var(--line);padding-top:9px;color:var(--ink-2)}
+#cd-modal-root#cd-modal-root .paperMangaAdvanced summary{cursor:pointer;padding:6px 0;font-size:13px!important}
+#cd-modal-root#cd-modal-root .paperMangaAdvanced [data-mg-mode]{font-size:12px!important}
+#cd-modal-root#cd-modal-root .paperExport .toolbar{box-shadow:none!important;border:0!important;background:none!important;padding:0!important;flex-wrap:wrap}
+#cd-modal-root#cd-modal-root :is(.paperExport,.paperMaintenanceImport) input[type=file][hidden]{display:none!important}

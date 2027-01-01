@@ -135,18 +135,47 @@ function cdPaperEgg(data){
 }
 function cdPaperSystem(){
  const host=document.getElementById('cd-content')
+ // Preserve the real log nodes and their IDs. Render the export operations
+ // once and move the original buttons instead of duplicating them.
  const logs=cdPaperEl(document.createDocumentFragment(),'section','card paperLogs')
- cdPaperEl(logs,'h3','card-title','运行日志与诊断')
+ const logHead=cdPaperEl(logs,'div','card-hd')
+ cdPaperEl(logHead,'h3','card-title','运行日志与诊断')
+ const headingCopy=host.querySelector('#cd-btn-diag-report')
+ if(headingCopy){headingCopy.className='btn sm';headingCopy.removeAttribute('style');headingCopy.textContent='复制诊断报告';logHead.append(headingCopy)}
  logs.append(...host.childNodes)
+ const tool=logs.querySelector('#cd-btn-test-probe')?.parentElement
+ const advanced=logs.querySelector('details.cds-collapse')
+ if(tool||advanced){
+  const fold=cdPaperEl(logs,'details','paperDiagnostics')
+  cdPaperEl(fold,'summary','','更多调试工具')
+  if(tool)fold.append(tool)
+  if(advanced){advanced.removeAttribute('open');while(advanced.children.length>1)fold.append(advanced.children[1]);advanced.remove()}
+ }
+ cdRenderExport()
+ const old=host.querySelector('.cd-export-panel')
  const data=cdPaperEl(host,'section','card paperSystem')
  cdPaperEl(data,'h3','card-title','数据管理与导出迁移')
  const actions=cdPaperEl(data,'div','toolbar')
- for(const [key,label] of [['export','导出与迁移'],['manage','数据管理'],['backup','备份与恢复'],['clear','选择性清理']]){
-  cdPaperAction(actions,label,()=>key==='backup'?cdPaperBackups():cdSwitchView(key),'btn sm '+(key==='clear'?'danger':''))
+ for(const [id,label,klass] of [['cd-do-export-json','导出 JSON',''],['cd-do-export-md','导出 Markdown',''],['cd-do-export-bio','导出自传',''],['cd-do-export-full','全量迁移包','pri']]){
+  const b=old?.querySelector('#'+id);if(b){b.className='btn sm '+klass;b.removeAttribute('style');b.textContent=label;actions.append(b)}
  }
+ cdPaperAction(actions,'备份恢复',cdPaperBackups,'btn sm')
+ cdPaperAction(actions,'清空数据',()=>cdSwitchView('clear'),'btn sm danger')
+ const fold=cdPaperEl(data,'details','paperMaintenanceImport')
+ cdPaperEl(fold,'summary','','导入与数据维护')
+ if(old){
+  for(const id of ['cd-import-file','cd-do-import','cd-import-full','cd-do-import-full']){
+   const b=old.querySelector('#'+id);if(!b)continue;
+   if(b.tagName==='BUTTON'){b.className='btn sm';b.removeAttribute('style')}
+   fold.append(b)
+  }
+  const help=old.querySelector('.cd-tip');if(help)fold.append(help)
+  old.remove()
+ }
+ cdPaperAction(fold,'数据管理',()=>cdSwitchView('manage'),'btn sm')
  host.append(logs)
  const links=cdPaperEl(host,'div','list-group')
- for(const [k,t] of [['changelog','更新记录'],['help','新手引导与帮助']])cdPaperAction(links,t+'　›',()=>cdSwitchView(k),'list-row')
+ for(const [k,t] of [['changelog','历史更新记录'],['help','说明帮助与新手引导']])cdPaperAction(links,t+'　›',()=>cdSwitchView(k),'list-row')
 }
 function cdPaperForum(R,reset){
  for(const id of ['worldQ','rosterQ']){
@@ -154,10 +183,39 @@ function cdPaperForum(R,reset){
    const b=cd31Node(R,'button');b.id=id;b.hidden=true
   }
  }
+ // The reference's management tab is a settings list, not a duplicate
+ // roster. Keep the original per-role/world manager as a secondary action.
+ const management=cdPaperEl(R,'section','panel paperForumManagement');
+ management.id='paperForumManagement';
+ const group=cdPaperEl(management,'div','list-group');
+ const auto=cdPaperEl(group,'div','list-row');
+ const main=cdPaperEl(auto,'div','row-main');
+ const label=R.querySelector('#cfAutoGenLbl');
+ const switchEl=R.querySelector('#cfAutoGenWrap');
+ const oldAutoRow=switchEl?.parentElement;
+ if(label){label.className='row-title';label.textContent='跨世界自动发帖';main.append(label)}
+ else cdPaperEl(main,'b','row-title','跨世界自动发帖');
+ const detail=cdPaperEl(main,'div','row-sub','根据原来的消息间隔自动生成帖子');
+ if(switchEl){auto.append(switchEl);oldAutoRow?.remove()}
+ const notify=cdPaperEl(group,'div','list-row');
+ const nt=cdPaperEl(notify,'div','row-main');cdPaperEl(nt,'div','row-title','消息提醒');
+ cdPaperEl(nt,'div','row-sub','悬浮球未读提示与论坛提及');
+ const unread=cdPaperEl(notify,'span','pill sage');
+ const refresh=()=>{
+  const n=Number(R.querySelector('#cfAutoEvery')?.value)||Number(cdForumCfg().autoEvery)||5;
+  detail.textContent='每 '+n+' 条消息 · 按当前生成规则执行';
+  unread.textContent=cdGetSettings().dotNotify?'已开启':'已关闭';
+ };
+ const advanced=cdPaperEl(management,'details','paperForumManageMore');
+ cdPaperEl(advanced,'summary','','更多管理');
+ for(const [id,text] of [['mgQ','角色与世界管理'],['setQ','接口与绘图设置']]){
+  cdPaperAction(advanced,text,()=>R.querySelector('#'+id)?.click(),'btn sm');
+ }
  const ids=['','worldQ','homeQ','rosterQ','loveQ','mangaQ','cfImgOpenLib','mgQ']
  const parent=R.parentElement
  const nav=cdPaperTabs(parent,['信息流','世界档案','我的主页','角色合集','匿名缘遇','漫境绘图','图库相册','管理设置'],i=>{
   reset()
+  if(i===7){R.querySelector('#fl').style.display='none';management.classList.add('open');refresh();return}
   if(i){
    const b=R.querySelector('#'+ids[i])
    if(b)b.click()
