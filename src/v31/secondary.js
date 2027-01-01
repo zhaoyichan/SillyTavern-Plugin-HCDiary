@@ -92,8 +92,29 @@ function cdPaperTable(host,editor){
  const original=rules.parentElement,save=host.querySelector('#cd-lt-save')
  const {pages,deck,nav}=cdPaperDeck(host,['当前表格','字段编辑','自动规则','历史快照'])
  const [show,edit,auto,snap]=pages
- show.append(current);edit.append(fields);auto.append(rules);snap.append(editor);editor.open=true
- for(const el of [current,fields,rules])el.classList.add('card')
+ show.append(current);snap.append(editor);editor.open=true
+ current.classList.add('card')
+ function form(parent,title){
+  const node=cdPaperEl(parent,'article','card paperTableForm')
+  cdPaperEl(node,'h3','card-title',title)
+  return node
+ }
+ const fieldCard=form(edit,'字段管理'),ruleCard=form(auto,'自动规则')
+ function move(parent,title,input){
+  const label=cdPaperEl(parent,'label','',title)
+  input.removeAttribute('style')
+  label.append(input)
+ }
+ move(fieldCard,'状态表子项（用顿号分隔）',fields.querySelector('#cd-lt-chfields'))
+ move(fieldCard,'履历字段（用顿号分隔）',fields.querySelector('#cd-lt-lowfields'))
+ const advanced=cdPaperEl(edit,'details','card')
+ cd31Node(advanced,'summary','填表提示词与字段说明');advanced.append(fields)
+ for(const [id,label] of [['enabled','启用填表'],['inject','注入表格'],['batch','每批楼层数'],['batchsrc','批量来源'],['snaplimit','历史快照上限']]){
+  move(ruleCard,label,rules.querySelector('#cd-lt-'+id))
+ }
+ for(const input of rules.querySelectorAll('[name=cd-lt-mode]'))move(ruleCard,input.value==='auto'?'正文末尾生成':'批量填表',input)
+ rules.remove()
+ save.className='btn pri';save.removeAttribute('style')
  const controls=cdPaperEl(deck,'div','toolbar');controls.append(save)
  const intro=cdPaperEl(auto,'details','card')
  cd31Node(intro,'summary','填表说明');intro.append(original)
@@ -297,15 +318,4 @@ async function cdPaperConfirm(message){
 async function cdPaperAsk(label,value=''){
  const result=await cdPaperForm('编辑',null,[[label,value,String(value).length>60||label.includes('JSON')]])
  return result?.[0]??null
-}
-function cdPaperCompressionInfo(raw){
- const {body,mask}=cdPaperDrawer('压缩预览')
- cdPaperEl(body,'p','card-sub','以下是当前档案原文的字数。压缩结果由实际调用生成。')
- const group=cdPaperEl(body,'div','list-group')
- for(const t of raw.querySelectorAll('[data-arch-key]')){
-  const row=cdPaperEl(group,'div','list-row')
-  cdPaperEl(row,'span','row-main',t.dataset.archKey)
-  cdPaperEl(row,'span','pill',Array.from(t.value).length+' 字')
- }
- cdPaperAction(body,'检查并压缩已保存的档案',()=>{mask.dismiss();cdPaperCompress()},'btn sm pri')
 }

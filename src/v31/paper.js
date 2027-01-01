@@ -86,8 +86,15 @@ function cdPaperShell(){
 function cdPaperMenu(mode){
  const host=document.getElementById('cd-content')
  host.replaceChildren()
- const keys=Object.keys(cdPaperPages)
+ const keys=Object.keys(cdPaperPages).filter(k=>k!=='timeline')
  const list=mode==='more'?keys.slice(9,16):mode==='system'?['log','export','clear','help','changelog','settings']:keys
+ if(mode==='sitemap'){
+  const card=cdPaperEl(host,'section','card')
+  cdPaperEl(card,'h3','card-title','全部页面直达地图')
+  const group=cdPaperEl(card,'div','grid-3')
+  for(const k of keys)if(k!==mode)cdPaperAction(group,cdPaperPages[k][0],()=>cdPaperGo(k),'btn sm outline').dataset.page=k
+  return
+ }
  const grid=cd31Node(host,'div');grid.className='grid-3 paperGrid'
  for(const k of list){
   if(k===mode)continue
@@ -99,14 +106,10 @@ function cdPaperMenu(mode){
  }
  if(mode==='more')cd31Button(host,'全部工具',cdMoreOpen).className='btn'
 }
-async function cdPaperHome(autoSum,pendingFloors,edit){
+async function cdPaperHome(autoSum,pendingFloors,edit,{st,list,hiddenN}){
  const host=document.getElementById('cd-content')
- const previous=cd31Node(document.createDocumentFragment(),'details')
- previous.className='paperExtras card';previous.open=edit
- cd31Node(previous,'summary','自定义概览与工具')
- previous.append(...host.childNodes)
- const panel=cd31Node(host,'div');panel.className='paperHome'
- host.append(previous)
+ host.replaceChildren()
+ const panel=cdPaperEl(host,'div','paperHome')
  const ctx=SillyTavern.getContext(),data=await cdGetData()
  if(!panel.isConnected)return
  const S={autoSum,pendingFloors,chapterTitle:escapeHtml(String(data._chapterTitle||data.archive?.chapterTitle||ctx.name2||'角色日记')),diaries:Object.values(data.diaries||{}).flat()}
@@ -163,6 +166,24 @@ async function cdPaperHome(autoSum,pendingFloors,edit){
  if(floor&&pendingFloors)cd31Node(floor,'span',String(pendingFloors)).className='nav-badge'
  const count=panel.querySelector('.save .sub')
  cdSaveGetLib().then(lib=>{count.textContent=Object.values(lib).flat().filter(Boolean).length+' 个槽位'}).catch(()=>{count.textContent='读取失败'})
+ const options=cdPaperEl(panel,'details','archiveMore')
+ cd31Node(options,'summary','自定义概览')
+ options.open=edit
+ const toolbar=cdPaperEl(options,'div','toolbar')
+ cdPaperEl(toolbar,'span','row-main',st.diary+' 篇日记 · '+st.chars+' 位角色 · '+st.unread+' 未读')
+ cdPaperEl(toolbar,'button','btn sm',edit?'完成':'编排').id='cd-hm-edit'
+ if(hiddenN)cdPaperEl(toolbar,'button','btn sm','恢复已隐藏（'+hiddenN+'）').id='cd-hm-restore'
+ const cards=cdPaperEl(options,'div','list-group')
+ for(const c of list){
+  const info=cdDashCardBody(c.id,st),row=cdPaperEl(cards,'div','list-row')
+  const title=cdPaperAction(row,c.t+' · '+info.n+info.u,()=>cdHomeOpenDrawer(c.id),'btn sm')
+  title.disabled=edit
+  if(edit){
+   cdPaperAction(row,'前移',()=>cdHomeCardMove(c.id,-1))
+   cdPaperAction(row,'后移',()=>cdHomeCardMove(c.id,1))
+   cdPaperAction(row,'隐藏',()=>cdHomeCardHide(c.id))
+  }else cdPaperEl(row,'span','row-main',info.sub)
+ }
  await cd31Floors(panel.querySelector('.paperQuick'))
 }
 function cdPaperSections(tab){
@@ -181,6 +202,16 @@ function cdPaperSections(tab){
   b.className='seg-btn'
   if(bar.children.length===1)b.classList.add('active')
  }
+ const primary=[...host.children].filter(x=>x!==editor&&x!==bar)
+ editor.remove()
+ function editorOnly(){
+  for(const node of [...host.children])if(node!==bar)node.remove()
+  host.append(editor);editor.open=true;host.closest('#cd-body')?.scrollTo(0,0)
+ }
+ function restorePrimary(){
+  editor.remove()
+  for(const node of primary)if(!node.isConnected)host.append(node)
+ }
  const lift=el=>{if(el){bar.after(el);if(el.tagName==='DETAILS')el.open=true}}
  if(tab==='diary'){
   const list=host.querySelector('.cd-card-list'),search=host.querySelector('.cd-browse-toolbar'),overview=host.querySelector('.cd-browse-overview-wrap')
@@ -193,12 +224,12 @@ function cdPaperSections(tab){
     filter.dispatchEvent(new Event('change',{bubbles:true}))
    },'btn sm'+(o.selected?' pri':''))
    cdPaperAction(search,'批量管理',()=>{
-    host.dataset.reading='edit';lift(editor);host.scrollTop=0
+    host.dataset.reading='edit';editorOnly()
    })
   }
   const fav=cd31Node(host,'div');fav.className='paperFav'
   function show(mode){
-   host.dataset.reading=mode
+   restorePrimary();host.dataset.reading=mode
    if(!overview&&(mode==='mood'||mode==='random'))host.dataset.reading='list'
    editor.open=false
    fav.replaceChildren()
@@ -223,55 +254,44 @@ function cdPaperSections(tab){
   host.querySelectorAll('.cd-diary-card').forEach((c,i)=>{c.open=true;c.classList.remove('has-cover');c.style.backgroundImage='none'})
   list?.querySelectorAll('.cd-entry').forEach((e,i)=>e.open=i<4)
  }
- if(tab==='arc'){
-  const raw=host.querySelector('.cd-arch-rawedit')
-  add('剧情档案',()=>{editor.open=false;host.append(editor,raw)})
-  add('时间线',()=>cdSwitchView('timeline'))
-  add('原文编辑',()=>{lift(raw);raw.querySelector('details').open=true})
-  add('压缩预览',()=>cdPaperCompressionInfo(raw))
-  host.append(editor)
-  cdPaperPlot(host,bar,editor)
- }
- if(tab==='rel'){
-  const grid=cd31Node(host,'div');grid.className='grid-2 paperStatus'
-  for(const el of host.querySelectorAll('.cd-st-prob,.cd-st-map,.cd-st-tasks,.cd-st-memo'))grid.append(el)
-  lift(grid);add('状态与关系',()=>lift(grid))
- }
- if(tab==='card'||tab==='snap'){
-  host.append(editor);add(tab==='card'?'数据管理':'当前表格',()=>{editor.open=false;host.append(editor)})
- }
- if(tab!=='diary'||!host.querySelector('.paperPeople'))add('编辑与批量管理',()=>{if(tab==='diary')host.dataset.reading='edit';lift(editor)})
+ if(tab==='card')add('数据管理',restorePrimary)
+ if(tab!=='diary'||!host.querySelector('.paperPeople'))add('编辑与批量管理',()=>{if(tab==='diary')host.dataset.reading='edit';editorOnly()})
 }
-function cdPaperSlots(groups){
- const host=document.getElementById('cd-content'),grid=host.querySelector('.cd-sv-grid')
- if(!grid||!groups.length)return
- const wrapper=cd31Node(host,'details')
- cd31Node(wrapper,'summary','按角色管理存档与感言')
- wrapper.append(grid)
- const bar=cd31Node(host,'div');bar.className='seg-bar paperTabs'
- const list=cd31Node(host,'div')
- host.prepend(bar,host.querySelector('.cd-sv-top'),list)
- function draw(filter){
-  list.replaceChildren()
-  Array.from(bar.children).forEach((b,i)=>b.classList.toggle('active',i===filter+1))
-  groups.forEach(({charName,slots},index)=>{
-   if(filter>=0&&filter!==index)return
-   slots.forEach((rec,i)=>{
-    if(!rec)return
-    const card=cd31Node(list,'article');card.className='card paperSlot'
-    cd31Node(card,'small',(rec.star?'★ ':'')+'SLOT '+String(i+1).padStart(2,'0')+' · '+charName)
-    cd31Node(card,'div',rec.note||rec.chapterTitle||rec.chatFile||'未命名存档').className='card-title'
-    cd31Node(card,'p',[rec.time,rec.chatFile,rec.floorCount!=null?rec.floorCount+' 层':''].filter(Boolean).join(' · ')).className='card-sub'
-    const actions=cd31Node(card,'div');actions.className='toolbar'
-    for(const [label,fn] of [['预览与读档',cdSaveLoadById],['改名',cdSaveAskRename],['感言',cdSaveShowMemo],[rec.star?'取消置顶':'置顶',cdSaveToggleStar]]){
-     cd31Button(actions,label,()=>fn(rec.id,charName)).className='btn xs'+(fn===cdSaveLoadById?' pri':'')
-    }
-    cd31Button(actions,'管理',()=>cdSaveGoSlots(charName)).className='btn xs'
-   })
-  })
+function cdPaperSlots(groups,total,size,role){
+ const host=document.getElementById('cd-content'),el=cdPaperEl,act=cdPaperAction
+ const footer=host.querySelector('.cd-sv-footbar')
+ footer.className='cd-sv-footbar paperSaveTools toolbar'
+ footer.querySelectorAll('button').forEach(b=>b.className='btn sm')
+ const top=el(host,'div','toolbar'),tabs=el(top,'div','paperSaveTabs')
+ act(tabs,'全部',()=>cdRenderSave(),'btn xs'+(role===null?' pri':''))
+ for(const g of groups){
+  const b=el(tabs,'button','btn xs'+(role===g.charName?' pri':''),g.charName)
+  b.type='button';b.dataset.cd31Save='slots';b.dataset.roleName=g.charName
  }
- ;['全部',...groups.map(g=>g.charName)].forEach((name,i)=>cd31Button(bar,name,()=>draw(i-1)).className='seg-btn')
- draw(-1)
+ el(top,'span','pill',total+' 份'+(size?' · '+size:''))
+ act(top,'导入',()=>host.querySelector('#cd-save-import').click())
+ act(top,'新建存档',()=>role===null?cdSaveNewCurrent():cdSaveNewIn(role),'btn sm pri')
+ const list=el(host,'div','paperSaveList')
+ for(const {charName,slots} of groups){
+  if(role!==null&&role!==charName)continue
+  const sorted=slots.filter(Boolean).sort((a,b)=>Number(!!b.star)-Number(!!a.star)||_cdSaveTs(b)-_cdSaveTs(a))
+  for(const rec of sorted){
+   const card=el(list,'article','save-slot paperSlot'+(rec.star?' star':''))
+   const head=el(card,'div','card-hd')
+   el(head,'span','slotName',(rec.star?'★ ':'')+'SLOT '+String(slots.indexOf(rec)+1).padStart(2,'0')+' · '+charName)
+   el(head,'span','pill',rec.time||rec.chatFile||'')
+   el(card,'div','card-title',rec.note||rec.chapterTitle||rec.chatFile||'未命名存档')
+   el(card,'p','card-sub',[rec.chapterTitle,rec.floorCount!=null?rec.floorCount+' 层':'',rec.size?_cdSaveFmtBytes(rec.size):''].filter(Boolean).join(' · '))
+   const actions=el(card,'div','slotButtons')
+   for(const [key,label] of [['preview','读档预览'],['rename','改名'],['memo','感言'],['star',rec.star?'取消置顶':'置顶'],['delete','删除']]){
+    const b=el(actions,'button','btn xs'+(key==='preview'?' pri':key==='delete'?' danger':''),label)
+    Object.assign(b.dataset,{cd31Save:key,roleName:charName,slotId:rec.id});b.type='button'
+   }
+  }
+ }
+ if(!list.childElementCount)el(list,'p','card','还没有存档')
+ if(role!==null)el(host,'div','paperGroupMemo').dataset.name=role
+ host.append(footer);cd31SaveSetAccessible()
 }
 
 // Keep compression behind explicit confirmation, then use the existing host action.
@@ -294,26 +314,369 @@ function cdPaperCompress(){
  dlg.onclose=()=>dlg.remove()
  dlg.showModal()
 }
-function cdPaperPlot(host,bar,editor){
- const head=host.querySelector('.cd-arc-v6-top')
- const tools=cd31Node(host,'div');tools.className='toolbar paperPlot'
- const search=cd31Node(tools,'input');search.type='search';search.placeholder='搜索并定位字段或内容…'
- const groups=[...host.querySelectorAll('.cd-arc-v6-group')]
- if(groups.length)groups[0].open=true
- function locate(){
-  const q=search.value.trim().toLowerCase()
-  let found=0
-  for(const el of groups){
-   el.hidden=!!q&&!el.textContent.toLowerCase().includes(q)
-   if(!el.hidden){el.open=!!q||found===0;found++}
-  }
-  result.textContent=q?found+' 项':''
+// Only the active subpage owns controls. Drafts never mutate live chat records.
+async function cdRenderArchive(initial=0){
+ const host=document.getElementById('cd-content'),identity=cd31Identity()
+ const root=document.createElement('section')
+ root.className='paperArchive'
+ host.replaceChildren(root)
+ const data=await cdGetData()
+ if(!root.isConnected||identity!==cd31Identity())return
+ const el=cdPaperEl,act=cdPaperAction,arc=data.archive||{}
+ const records=cdStudioArchiveItems(data).map(x=>({...x,value:x.text,meta:x.extra,checked:false}))
+ const labels=['主线','支线','重要状态变化','未解决事项','时间锚点']
+ const plain=records.slice(0,5)
+ const custom=(cdGetSettings().customFields||[]).filter(f=>f?.key&&f.label)
+ const groups=plain.map((x,i)=>({name:labels[i],rows:[x]}))
+ for(const [name,keys] of [['地点',['locations']],['物品与持有',['items','itemsHold']],['任务',['tasks']],['自定义追踪项',['custom']]]){
+  groups.push({name,keys,rows:records.filter(x=>keys.includes(x.ref.field))})
  }
- search.oninput=locate
- const result=cd31Node(tools,'small')
- cd31Button(tools,'定位',locate).className='btn sm'
- cd31Button(tools,'复制',()=>host.querySelector('#cd-arch-copy-all')?.click()).className='btn sm'
- cd31Button(tools,'导入',()=>editor.querySelector('input[type=file]')?.click()).className='btn sm'
- cd31Button(tools,'压缩',cdPaperCompress).className='btn sm'
- bar.after(...[head,tools,...groups].filter(Boolean))
+ const open=new Set([groups[0]])
+ let query='',busy=false,rawDraft=null,timer=null,mode=0
+ const dirty=x=>x.value!==x.text||x.meta!==x.extra
+ const guard=()=>{if(!root.isConnected||identity!==cd31Identity())throw Error('聊天已切换，请重新打开档案')}
+ function clean(){guard();if(busy||records.some(dirty))throw Error('请先保存或还原修改')}
+ async function save(){
+  guard()
+  if(busy)return
+  const edits=records.filter(dirty).map(x=>({ref:x.ref,text:x.value,extra:x.meta}))
+  if(!edits.length)return toastr.info('没有改动')
+  busy=true
+  try{
+   if(await cdStudioSaveEdits(edits)!==edits.length)throw Error('保存未确认')
+   guard();await cdRefreshInjection();guard();await cdRenderArchive(mode)
+  }finally{busy=false}
+ }
+ async function remove(chosen){
+  clean()
+  if(!chosen.length)return toastr.info('请先勾选记录')
+  const ids=chosen.map(x=>x.id),pv=await cdStudioPreview(ids,'arc')
+  guard()
+  cdStudioConfirmDialog('确认删除','将移除 '+ids.length+' 条记录。',pv.items,async()=>{
+   clean();await cdStudioDelete(ids,'arc',chosen.map(x=>x.ref))
+   guard();await cdRefreshInjection();guard();await cdRenderArchive(mode)
+  })
+ }
+ const format=()=>plain.map((x,i)=>'【'+labels[i]+'】\n'+x.value).join('\n\n')
+ function parse(text,full){
+  const parts=text.replace(/^\uFEFF/,'').split(/^[ \t]*(?:【|—\s*|#+[ \t]+)(主线|支线|重要状态变化|未解决事项|时间锚点)(?:】|[ \t]*—)?[ \t]*\r?$/m)
+  const changes=new Map()
+  if(parts.length<3||parts[0].trim())throw Error('请保留独占一行的【字段名】')
+  for(let i=1;i<parts.length;i+=2){
+   const x=plain[labels.indexOf(parts[i])]
+   if(!x||changes.has(x))throw Error('段落重复，请核对标题')
+   changes.set(x,parts[i+1].replace(/^\r?\n/,'').replace(i+2<parts.length?/\r?\n\r?\n$/:/$/,''))
+  }
+  if(full&&changes.size!==plain.length)throw Error('请保留所有字段标题，清空内容可留空行')
+  return changes
+ }
+ const copy=text=>cdCopyPlain(text,'已复制','没有可复制的内容')
+ function textPage(){
+  const card=el(body,'div','card'),hd=el(card,'div','card-hd')
+  el(hd,'h3','card-title','剧情档案原文编辑')
+  const tools=el(hd,'div','archiveActions')
+  const t=el(card,'textarea','archiveRaw')
+  t.id='rawPlotArea';t.value=rawDraft??format()
+  t.oninput=()=>rawDraft=t.value
+  act(tools,'复制',()=>copy(t.value))
+  act(tools,'保存',()=>{parse(t.value,true).forEach((v,x)=>x.value=v);rawDraft=null;return save()},'btn sm pri').id='cd-arch-rawedit-save'
+  el(card,'p','card-sub','请保留字段标题。地点、物品、任务和自定义记录在档案字段中逐条编辑。')
+ }
+ function cards(){
+  const title=data._chapterTitle||arc.chapterTitle,lead=data._chapterLead||arc.chapterLead||arc.timeAnchor
+  if(title||lead){
+   const intro=el(body,'div','card archiveIntro')
+   el(intro,'strong','',title||'时间锚点')
+   if(lead)el(intro,'div','',lead)
+  }
+  const tools=el(body,'div','toolbar'),search=el(tools,'div','search-box')
+  search.innerHTML=cdPaperIcons.search
+  const q=el(search,'input','');q.type='search';q.value=query;q.placeholder='搜索并定位字段或内容…'
+  const match=x=>[x.title,x.value,x.meta,x.group].join(' ').toLowerCase().includes(query.toLowerCase())
+  function locate(){
+   const first=groups.find(g=>!g.node.hidden)
+   if(!first)return toastr.info('没有匹配的字段')
+   if(more.contains(first.node))more.open=true
+   first.toggle(true);for(const e of first.node.querySelectorAll('.archiveItemEditor'))e.open=e.textContent.toLowerCase().includes(query.toLowerCase());first.node.scrollIntoView({block:'nearest'})
+  }
+  function filter(){
+   query=q.value.trim();if(query)more.open=true
+   for(const g of groups)g.node.hidden=!!query&&!g.name.includes(query)&&!g.rows.some(match)
+  }
+  q.oninput=filter;q.onkeydown=e=>{if(e.key==='Enter')locate()}
+  act(tools,'定位',locate)
+  const file=el(tools,'input','');file.type='file';file.accept='.txt,text/plain';file.hidden=true
+  file.onchange=async()=>{
+   try{
+    if(!file.files.length)return
+    const values=parse(await file.files[0].text(),false)
+    guard()
+    if(confirm('替换 '+values.size+' 段草稿？保存后生效。')){
+     values.forEach((v,x)=>x.value=v.trim());draw(0)
+    }
+   }catch(e){toastr.error(e.message)}finally{file.value=''}
+  }
+  for(const [name,icon,fn] of [['复制','copy',()=>copy(format())],['导入','upload',()=>file.click()],['导出','download',()=>{
+   const link=document.createElement('a')
+   link.href=URL.createObjectURL(new Blob([format()],{type:'text/plain;charset=utf-8'}))
+   link.download='剧情档案-正文段落.txt';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000)
+  }]]){
+   const b=act(tools,'',fn);b.innerHTML=cdPaperIcons[icon];b.title=name;b.setAttribute('aria-label',name);el(b,'span','tool-lbl',name)
+  }
+  const display=cdGetSettings().archiveDisplay||[true]
+  const more=el(body,'details','archiveMore')
+  el(more,'summary','','其他档案字段')
+  for(const [index,g] of groups.entries()){
+   const item=g.node=el(index===0||display[index]?body:more,'section','acc-item'),head=act(item,'',()=>g.toggle(!open.has(g)),'acc-head')
+   el(head,'span',g.keys?'pill sage':'pill',g.name)
+   const preview=el(head,'span','acc-preview')
+   el(head,'span','acc-arrow').innerHTML=cdPaperIcons.chev
+   const panel=el(item,'div','acc-body')
+   g.toggle=on=>{
+    on?open.add(g):open.delete(g);panel.hidden=!on
+    head.setAttribute('aria-expanded',String(on));item.classList.toggle('open',on)
+   }
+   g.toggle(open.has(g))
+   function sync(){
+    const changed=g.rows.some(dirty)
+    item.classList.toggle('dirty',changed)
+    preview.textContent=(changed?'● [未保存] ':'')+(g.keys?g.rows.length+' 条记录 · ':'')+(g.rows[0]?.value||'空')
+   }
+   sync()
+   for(const x of g.rows){
+    const row=el(panel,'div','archiveRow')
+    const edit=g.keys?el(row,'details','archiveItemEditor'):row
+    if(g.keys){
+     const label=el(edit,'summary','list-row')
+     el(label,'span','row-main',[x.ref.field==='custom'?x.title:'',x.meta,x.value].filter(Boolean).join(' · ')||x.title)
+     el(label,'span','pill','编辑')
+    }
+    const t=el(edit,'textarea','');t.setAttribute('aria-label',x.title);t.value=x.value
+    let meta
+    if(x.extraLabel){
+     meta=el(edit,'input','');meta.placeholder=x.extraLabel;meta.value=x.meta
+     meta.oninput=()=>{x.meta=meta.value;update()}
+    }
+    const foot=el(edit,'div','acc-foot'),note=el(foot,'small',''),actions=el(foot,'div','archiveActions')
+    if(g.keys)act(actions,'删除',()=>remove([x]),'btn xs danger')
+    const revert=act(actions,'还原',()=>{x.value=t.value=x.text;if(meta)x.meta=meta.value=x.extra;update()})
+    act(actions,'保存',save,'btn sm pri')
+    function update(){
+     if(g.keys){
+      const label=edit.querySelector('.row-main')
+      label.textContent=[x.ref.field==='custom'?x.title:'',x.meta,x.value].filter(Boolean).join(' · ')||x.title
+     }
+     sync();revert.hidden=!dirty(x)
+     note.textContent=dirty(x)?'有未保存修改 · 保存全部草稿':'已与本地记忆同步'
+    }
+    t.oninput=()=>{x.value=t.value;update()};update()
+   }
+   if(g.keys?.[0]==='custom'){
+    const t=el(panel,'textarea','');t.id='cd-custom-fields-input'
+    t.value=custom.map(f=>f.label+(f.desc?'：'+f.desc:'')+(f.mode==='overwrite'?' [覆盖]':'')).join('\n')
+    t.placeholder='每行填写 显示名：描述 [追加] 或 [覆盖]'
+    act(panel,'保存追踪规则',()=>{clean();return cdCustomSaveFields()})
+   }else if(g.keys){
+    const add=el(panel,'div','archiveActions'),input=el(add,'input','')
+    input.placeholder='新增一条'+g.name+'…'
+    let type
+    if(g.keys.length>1){
+     type=el(add,'select','')
+     for(const k of g.keys)el(type,'option','',k==='items'?'物品':'持有').value=k
+    }
+    act(add,'添加',async()=>{
+     clean()
+     const text=input.value.trim(),key=type?.value||g.keys[0]
+     if(!text)return
+     const next=JSON.parse(JSON.stringify(await cdGetData()))
+     guard()
+     if(!cdPushBackup(next,'新增档案前'))throw Error('无法创建备份')
+     const target=next.archive??={}
+     if(!Array.isArray(target[key]??[]))throw Error('字段格式不兼容')
+     ;(target[key]??=[]).push(key==='locations'?text:key==='items'?{desc:text,time:''}:{line:text})
+     await cdSaveData(next);guard();await cdRefreshInjection();guard();await cdRenderArchive()
+    },'btn sm pri')
+   }
+  }
+  if(more.children.length===1)more.remove()
+  else body.append(more)
+  filter()
+  const manage=el(body,'details','archiveMore')
+  el(manage,'summary','','批量管理')
+  const row=el(manage,'div','archiveActions')
+  act(row,'全选结果',()=>{for(const x of records)x.check.checked=match(x)})
+  act(row,'删除勾选',()=>remove(records.filter(x=>x.check.checked)),'btn sm danger')
+  for(const x of records){
+   const label=el(manage,'label','list-row')
+   x.check=el(label,'input','');x.check.type='checkbox';label.append(x.title+' · '+x.value.slice(0,60))
+  }
+ }
+ function timeline(){
+  const tools=el(body,'div','toolbar')
+  el(tools,'span','row-main','按时间节点回顾关键事件')
+  const batch=act(tools,'批量管理',()=>{
+   list.classList.toggle('batch')
+   del.hidden=!list.classList.contains('batch')
+   batch.textContent=del.hidden?'批量管理':'取消'
+  })
+  const selected=[]
+  const del=act(tools,'删除选中',async()=>{
+   clean()
+   const checked=selected.filter(r=>r.check.checked)
+   if(!checked.length||!await cdPaperConfirm('删除选中的 '+checked.length+' 段档案？'))return
+   clean()
+   const edits=[]
+   for(const x of plain.slice(0,4)){
+    const pieces=selected.filter(r=>r.x===x)
+    if(pieces.some(r=>r.check.checked))edits.push({ref:x.ref,text:pieces.filter(r=>!r.check.checked).map(r=>r.raw).join('\n')})
+   }
+   if(await cdStudioSaveEdits(edits)!==edits.length)throw Error('未确认保存')
+   guard();await cdRefreshInjection();guard();await cdRenderArchive(1)
+  },'btn sm danger')
+  del.hidden=true
+  const list=el(body,'div','list-group archiveEvents')
+  for(const x of plain.slice(0,4)){
+   const first=x.value.search(/^【[^】]+】/m)
+   const parts=first<0?x.value.split('\n'):[...(first?x.value.slice(0,first-1).split('\n'):[]),...x.value.slice(first).split(/\n(?=【[^】]+】)/)]
+   for(const raw of parts){
+    const check=document.createElement('input');check.type='checkbox'
+    selected.push({x,raw,check})
+    if(!raw.trim())continue
+    const row=el(list,'label','list-row');row.append(check)
+    const text=el(row,'div','row-main')
+    const time=raw.match(/^【([^】]+)】/)
+    el(text,'strong','row-title',x.title+'  '+(time?.[1]||''))
+    el(text,'div','archiveEvent',raw.slice(time?.[0].length||0))
+   }
+  }
+  if(!list.childElementCount)el(list,'div','list-row','暂无剧情记录')
+  const more=el(body,'details','card')
+  el(more,'summary','','剧情回放与去重')
+  const controls=el(more,'div','archiveActions')
+  const entries=Object.entries(data.diaries||{}).flatMap(([name,rows])=>rows.map(e=>({...e,name}))).sort((a,b)=>a.message_id-b.message_id)
+  const speed=el(controls,'select','')
+  for(const n of [1,2,4])el(speed,'option','',n+'×').value=2000/n
+  speed.value='1000'
+  const replay=act(controls,'回放日记',()=>{
+   if(!entries.length)return toastr.info('暂无日记')
+   if(timer){stop();return}
+   let i=0
+   replay.textContent='停止'
+   function tick(){
+    if(!more.isConnected||identity!==cd31Identity()||i>=entries.length)return stop()
+    const e=entries[i++];stage.textContent=[e.name,e.date,e.mood,e.attitude_to_user,e.entry].filter(Boolean).join(' · ')
+    timer=setTimeout(tick,+speed.value)
+   }
+   tick()
+  })
+  function stop(){clearTimeout(timer);timer=null;replay.textContent='回放日记'}
+  act(controls,'AI 去重',async()=>{clean();if(await cdPaperConfirm('调用当前模型检查重复条目？')){clean();await cdAiDedupe()}})
+  const stage=el(more,'p','archiveEvent')
+  for(const e of entries)el(more,'div','list-row',[e.date,e.name,e.entry].filter(Boolean).join(' · '))
+ }
+ function compression(){
+  const card=el(body,'article','card')
+  el(card,'h3','card-title','压缩融合预览')
+  el(card,'p','card-sub','保留关键事件、关系与待办，精简重复描写。')
+  const grid=el(card,'div','grid-2 archiveStats')
+  for(const [title,count] of [['压缩前',plain.reduce((n,x)=>n+Array.from(x.text).length,0)+' 字'],['压缩后','生成后可见']]){
+   const box=el(grid,'div','');el(box,'span','pill',title);el(box,'strong','',count)
+  }
+  const row=el(card,'div','archiveActions')
+  act(row,'查看字段字数',()=>{detail.hidden=!detail.hidden})
+  act(row,'应用压缩',()=>{clean();cdPaperCompress()},'btn sm pri')
+  const detail=el(card,'div','list-group');detail.hidden=true
+  for(const x of plain)el(detail,'div','list-row',x.title+' · '+Array.from(x.text).length+' 字')
+ }
+ function draw(i){
+  guard()
+  if(mode===2&&rawDraft!==null){
+   try{parse(rawDraft,true).forEach((v,x)=>x.value=v);rawDraft=null}
+   catch(e){nav.select(2,true);throw e}
+  }
+  clearTimeout(timer);timer=null;mode=i
+  body.replaceChildren();[cards,timeline,textPage,compression][i]()
+  host.closest('#cd-body')?.scrollTo(0,0)
+ }
+ const nav=cdPaperTabs(root,['档案字段','时间线','原文编辑','压缩预览'],i=>{
+  if(mode===2&&i===2&&rawDraft!==null)return
+  return draw(i)
+ },-1)
+ const body=el(root,'div','archivePage')
+ nav.select(initial)
+}
+// Status parsing stays in cdRenderGraph. Render each record in exactly one card.
+async function cdStatusCards(data,prot,env,roles,locations,current){
+ const el=cdPaperEl,act=cdPaperAction
+ const host=document.getElementById('cd-content')
+ host.replaceChildren();host.classList.remove('cd-st-managing')
+ const root=el(host,'section','paperGraph'),grid=el(root,'div','grid-2')
+ const main=el(grid,'article','card'),map=el(grid,'article','card')
+ el(main,'h3','card-title','主角状态')
+ const values={当前位置:current,时间:data.archive?.timeAnchor,...prot,...env}
+ delete values.地址
+ for(const [k,v] of Object.entries(values)){
+  if(!v)continue
+  const row=el(main,'div','list-row');el(row,'span','',k);el(row,'span',k==='当前位置'?'pill sage':'',v)
+ }
+ if(main.children.length===1)el(main,'p','card-sub','暂无主角状态')
+ el(map,'h3','card-title','旅程地图')
+ el(map,'div','routeLine',locations.join(' ── ')||'暂无地点记录')
+ el(map,'p','card-sub','已踏足 '+locations.length+' 处地点')
+ el(root,'div','group-label','角色状态与好感')
+ const cards=el(root,'div','grid-2')
+ function check(parent,kind,i){
+  const label=el(parent,'label','cd-st-cb-wrap')
+  const cb=el(label,'input','cd-st-cb');cb.type='checkbox'
+  cb.dataset.kind=kind;cb.dataset.idx=i
+ }
+ if(!roles.length)el(cards,'article','card',data.archive?.states||'暂无角色状态')
+ roles.forEach((r,i)=>{
+  const card=el(cards,'article','card'),hd=el(card,'div','card-hd')
+  check(hd,'role',i)
+  el(hd,'span','av',r.name.slice(0,1));el(hd,'strong','row-main',r.name)
+  if(Number.isFinite(r.fav)){
+   el(hd,'span','pill sage','好感 '+r.fav)
+   el(el(card,'div','relationTrack'),'i','').style.width=Math.min(100,Math.max(0,r.fav))+'%'
+  }
+  if(Object.keys(r.grid||{}).length){
+   for(const [k,v] of Object.entries(r.grid))if(k!=='好感'&&v)el(card,'div','',k+'：'+v)
+  }else el(card,'div','',r.text)
+ })
+ const rel=el(root,'article','card'),hd=el(rel,'div','card-hd')
+ el(hd,'h3','card-title','人物关系图')
+ const links=cdStudioRelItems(data)
+ if(!links.length)el(rel,'p','card-sub','暂无关系记录')
+ for(const x of links){
+  const row=el(rel,'div','relationLink')
+  el(row,'b','',x.ref.from);row.append(' ── ');el(row,'span','pill sage',x.extra||'关联')
+  row.append(' ── ');el(row,'b','',x.ref.to)
+  if(x.text)el(row,'div','',x.text)
+ }
+ if(links.length)act(hd,'编辑',async()=>{
+  const {body}=cdPaperDrawer('人物关系')
+  await cd31Editor(body,'rel','人物关系')
+  const box=body.querySelector('.cd31')
+  box.open=true;box.querySelector('summary').remove()
+ })
+ const memo=el(root,'article','card')
+ el(memo,'h3','card-title','备忘录（对话时注入 AI）')
+ const t=el(memo,'textarea','');t.id='cd-memo-input';t.value=data.memo||''
+ act(memo,'保存备忘录',()=>cdSaveMemo(),'btn sm pri')
+ const arc=data.archive||{}
+ for(const [field,label,kind] of [['tasks','任务','task'],['itemsHold','当前持有','itemhold'],['items','物品变动','itemlog']]){
+  if(!arc[field]?.length)continue
+  const card=el(root,'article','card')
+  el(card,'h3','card-title',label)
+  arc[field].forEach((item,i)=>{
+   const row=el(card,'div','list-row');check(row,kind,i)
+   el(row,'span','row-main',[item.time,item.line||item.desc].filter(Boolean).join(' · '))
+  })
+ }
+ const bar=el(root,'div','cd-st-manage-bar')
+ for(const [id,title] of [['manage-btn','批量管理'],['del','删除选中'],['cancel','取消']]){
+  const b=el(bar,'button','btn sm',title);b.type='button';b.id='cd-st-'+id
+  if(id!=='manage-btn')b.classList.add('cd-st-manage-ops')
+ }
+ el(bar,'span','cd-st-manage-ops').id='cd-st-sel-num'
 }

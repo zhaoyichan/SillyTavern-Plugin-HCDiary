@@ -1,5 +1,12 @@
 # 📘 角色日记（HCDiary）· 开发中心文档
-v2.25.3 使用 src/v31 下的 paper.js、secondary.js 和 presentation.css 实现页面与抽屉。首次构建先执行 npm ci --prefix tools/css --ignore-scripts。修改后执行 node build-v31.cjs，再执行 node build-v31.cjs --check 和 node --check index.js。运行入口仍为 index.js、style.css。
+v2.25.4 使用 src/v31 下的 paper.js、secondary.js 和 presentation.css 实现页面与抽屉。首次构建先执行 npm ci --prefix tools/css --ignore-scripts。修改后执行 node build-v31.cjs，再执行 node build-v31.cjs --check 和 node --check index.js。运行入口仍为 index.js、style.css。
+
+## v2.25.4 维护索引
+
+- index.js 的 cdRunDiary 调用 cdAfterSummaryVisibility。autoHideEnabled 仍控制总结完成后的自动隐藏，采集使用 memoryOffset，普通总结使用 autoHideKeep。楼层页按其输入值执行。两条路径共用 design-core.js 的 cd31Plan，按原顺序取最近 N 条普通消息，恢复范围内的已隐藏消息。记录状态只参与统计，旧保护配置不生效。必要系统、工具和空占位不计数。请勿按标签或用户身份过滤。
+- src/v31/paper.js 的 cdRenderArchive 维护同一份草稿。字段、时间线、原文和压缩互斥，旧时间线入口定位到分栏。结构化列表逐项保存，原文仅操作文本段。cdStatusCards、cdPaperSlots、cdPaperHome 分别读取状态、存档和本局数据。独立内容管理入口已移除。
+- secondary.js 负责分栏、手机、论坛与表格，presentation.js 负责设置与宿主接入。保留宿主存储、摘要注入和 ZIP 校验。没有新增本地写入权限。
+- 回滚前先导出数据，完整替换为 v2.25.3 插件目录并重启。回滚代码不会自动撤销已保存的隐藏标记，需恢复时先在楼层管理执行恢复。旧版保护配置可能重新生效。
 
 > **本文档是后续所有维护/开发 HCDiary 插件的一站式总入口。新对话接手时，先读本文档。**
 > 最后更新：2027-01-01

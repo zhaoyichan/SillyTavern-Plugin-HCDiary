@@ -21,37 +21,102 @@ function cd31SectionNav(host, groups, options={}) {
   return nav;
 }
 function cd31SettingsNav(){
- const p=document.getElementById('cd-settings-panel');if(!p)return;
- let cards=[...p.querySelectorAll('.cds-card.cds-sec[data-cds]')];
- const advanced=cards.find(c=>c.dataset.cds==='advanced')
- if(advanced&&cards[0]!==advanced){
-  cards[0].before(advanced)
-  cards=[advanced,...cards.filter(c=>c!==advanced)]
-  const api=advanced.querySelector('[data-cds="api"] details')
-  if(api)api.open=true
-  cards.forEach((card,i)=>{const num=card.querySelector('.cds-no');if(num)num.textContent=String(i+1)})
+ const p=document.getElementById('cd-settings-panel')
+ if(!p||p.querySelector('.cd31sections'))return
+ const cards=[...p.querySelectorAll('.cds-card.cds-sec[data-cds]')]
+ const by=key=>cards.find(c=>c.dataset.cds===key)
+ const advanced=by('advanced'),collect=by('collect'),generate=by('generate')
+ const el=cdPaperEl,act=cdPaperAction
+ // Move the actual controls. Never duplicate API inputs or their credentials.
+ const api=advanced.querySelector('[data-cds="api"]')
+ const details=api.querySelector('details')
+ const sources=details.querySelector('.cd-s-src-btn').parentElement
+ const sourceBody=details.querySelector('#cd-custom-api')
+ api.replaceChildren()
+ el(api,'h3','card-title','当前接口')
+ el(api,'p','card-sub','选择来源后使用该来源已保存的接口地址和模型。')
+ sources.className='paperSources';api.append(sources,sourceBody)
+ const grid=el(sourceBody,'div','grid-2 paperEndpoint')
+ for(const id of ['url','model','key']){
+  const input=p.querySelector('#cd-s-'+id),row=input.closest('.cds-row')
+  const label=el(grid,'label','',row.querySelector('.cds-lab').textContent)
+  label.append(input);row.remove()
  }
- const groups=cards.map(c=>({key:c.dataset.cds,label:c.querySelector('.cds-gtitle')?.textContent.trim()||c.dataset.cds,target:c}));
- const nav=cd31SectionNav(p,groups,{title:'八组设置',label:'设置导航',filter:true,search:true,before:cards[0]});
- if(nav&&!nav._cd31Reset){nav._cd31Reset=true;nav.querySelector('.cd31sectionall')?.addEventListener('click',()=>nav._cd31Select('all'));}
+ sourceBody.prepend(grid)
+ const extra=el(advanced,'details','paperAdvanced')
+ el(extra,'summary','','过滤与高级处理')
+ for(const block of [...advanced.children])if(![api,extra].includes(block)&&!block.matches('.cds-sec-head'))extra.append(block)
+ advanced.querySelector('.cds-gtitle').textContent='模型接口与来源'
+ advanced.querySelector('.cds-gsub')?.remove()
+ const mode=p.querySelector('#cd-s-process-mode'),diary=p.querySelector('#cd-s-diary')
+ const picker=el(collect,'div','paperModes')
+ mode.closest('.cds-row').replaceWith(picker)
+ mode.hidden=true;picker.append(mode)
+ collect.querySelector('.cds-gtitle').textContent='工作模式选择'
+ collect.querySelector('.cds-gsub')?.remove()
+ const sync=()=>{
+  const index=mode.value==='collect'?(diary.checked?2:0):1
+  Array.from(picker.querySelectorAll('button')).forEach((b,i)=>b.setAttribute('aria-pressed',String(index===i)))
+ }
+ for(const [i,[name,txt]] of [['正文采集模式','只抓标签，关闭日记生成'],['AI 总结模式','按生成开关调用模型'],['混合模式','采集档案并开启 AI 日记']].entries()){
+  const b=act(picker,'',()=>{
+   mode.value=i===1?'summary':'collect'
+   if(i!==1)diary.checked=i===2
+   mode.dispatchEvent(new Event('change',{bubbles:true}));sync()
+  },'btn')
+  el(b,'b','',name);el(b,'small','',txt)
+ }
+ diary.addEventListener('change',sync);mode.addEventListener('change',sync);sync()
+ const options=el(generate,'details','paperAdvanced')
+ el(options,'summary','','档案页展示字段')
+ el(options,'p','card-sub','只控制档案页的展示，不删除记录或修改模型采集范围。')
+ const labels=['主线','支线','重要状态变化','未解决事项','时间锚点','地点','物品与持有','任务','自定义追踪项']
+ const controls=labels.map((name,i)=>{
+  const label=el(options,'label','list-row'),b=el(label,'input','')
+  b.type='checkbox';b.checked=i===0||!!cdGetSettings().archiveDisplay?.[i];b.disabled=i===0
+  label.append(name)
+  b.onchange=()=>cdSaveSettings({archiveDisplay:controls.map(n=>n.checked)})
+  return b
+ })
+ const order=[advanced,collect,generate,by('runtime'),by('inject'),by('hidefloor'),...cards.filter(c=>!['advanced','collect','generate','runtime','inject','hidefloor','basic'].includes(c.dataset.cds)),by('basic')]
+ const anchor=document.createComment('settings')
+ cards[0].before(anchor)
+ const groups=order.map((c,i)=>{
+  anchor.before(c)
+  c.classList.add('card')
+  c.querySelector('.cds-no').textContent=(i+1)+'.'
+  return {key:c.dataset.cds,label:c.querySelector('.cds-gtitle').textContent,target:c}
+ })
+ anchor.remove()
+ const nav=cd31SectionNav(p,groups,{title:'设置',label:'设置导航',filter:true,search:true,before:advanced})
+ const links=nav.querySelector('.cd31sectionitems'),search=nav.querySelector('input')
+ const more=el(nav,'details','paperSettingsLinks')
+ el(more,'summary','','分组');more.append(links)
+ search.addEventListener('input',()=>{more.open=!!search.value})
+ nav.querySelector('.cd31sectionall')?.addEventListener('click',()=>nav._cd31Select('all'))
 }
 function cd31RevealSetting(key){const nav=document.querySelector('#cd-settings-panel > .cd31sections');nav?._cd31Select?.(key||'all');}
-function cd31PhoneNav(){
+function cd31PhoneNav(settings){
  const host=document.querySelector('#cd-content .cdp-wall-content'); if(!host)return;
  const tabs=cd31Node(host,'nav');tabs.className='paperTabs seg-bar';host.prepend(tabs)
  const assistant=host.closest('.cdp-wrap').querySelector('.cdp-assist-row')
  if(assistant)tabs.after(assistant)
  const chats=host.querySelector('#cdpChatSec')||cd31Node(host,'p','尚无会话。可在联系人页选择角色发起私聊。')
  const sections=[chats,host.querySelector('#cdpCharSec'),host.querySelector('#cdpPsyRow')]
+ const prefs=cdPaperEl(host,'section','paperPhonePrefs')
+ sections.push(prefs)
+ if(sections[1])cdPaperAction(sections[1],'新建群聊',()=>window.cdPhoneStartGroup(),'btn sm pri').classList.add('newGroup')
+ if(sections[2])cdPaperAction(sections[2],'大师工具',()=>window.cdPhonePsycho())
  tabs.after(...sections.filter(Boolean))
  if(assistant)tabs.after(assistant)
  function select(i){
+  if(i===3)settings(prefs)
   sections.forEach((el,n)=>el?.classList.toggle('paperHidden',i!==n))
   assistant?.classList.toggle('paperHidden',i!==0)
   Array.from(tabs.children).forEach((el,n)=>el.classList.toggle('active',i===n))
  }
  ;['消息','联系人','心理大师','设置'].forEach((label,i)=>{
-  cd31Button(tabs,label,()=>i===3?cdPhoneSettings():select(i)).className='seg-btn'
+  cd31Button(tabs,label,()=>select(i)).className='seg-btn'
  })
  select(0)
 }
